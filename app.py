@@ -24,6 +24,9 @@ ICONS = ROOT / "assets" / "icons"
 NAVY, PINK = "#3C5A78", "#B5557C"
 VIDEO_TYPES = ["mp4", "mov", "m4v", "webm"]
 
+BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-secondary"]'
+           '{min-height:2.3rem;padding:.3rem .9rem}[data-testid="stBaseButton-primary"] p,'
+           '[data-testid="stBaseButton-secondary"] p{font-size:13.5px}</style>')
 st.set_page_config(page_title="Smart Baby Monitor", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide")
 
 
@@ -755,6 +758,7 @@ def field_icons(items: dict) -> None:
                   f'.st-key-{k} [data-testid=stTextInputRootElement]::before{{content:"";position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;background:{uri(ic, "#8A93A3", 1.7)} center/contain no-repeat;z-index:5;pointer-events:none}}'
                   f'.st-key-{k} input{{padding-left:42px!important}}' for k, ic in items.items())
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    st.markdown(BTN_CSS, unsafe_allow_html=True)
 
 
 def snote(ic: str, text: str) -> None:
@@ -1555,12 +1559,20 @@ def page_ask(child: dict) -> None:
             st.markdown(f'<div style="font-size:15px;font-weight:500;margin:8px 0 2px">{a["text"]}</div>', unsafe_allow_html=True)
             chps = a.get("chips") or []
             if chps:
+                st.markdown('<style>'
+                            '[class*="st-key-ask_play_"] button{background:transparent!important;border:0!important;'
+                            'padding:0 14px 0 0!important;min-height:0!important;height:auto!important;'
+                            'color:#3C5A78!important;font-weight:650!important;text-decoration:underline;'
+                            'text-underline-offset:3px;justify-content:flex-start!important}'
+                            '[class*="st-key-ask_play_"] button:hover{color:#B5557C!important;background:transparent!important}'
+                            '[class*="st-key-ask_play_"] button p{font-size:14px!important;font-weight:650!important}'
+                            '</style>', unsafe_allow_html=True)
                 cols = st.columns(min(3, len(chps)))
                 for ci, chp in enumerate(chps):
-                    if cols[ci % len(cols)].button(f"▶ {chp['label']}", key=f"ask_play_{mi}_{ci}", use_container_width=True):
+                    if cols[ci % len(cols)].button(chp["label"], key=f"ask_play_{mi}_{ci}", use_container_width=False):
                         st.session_state.ask_play = chp
                         st.rerun()
-                st.markdown('<div style="font-size:12px;color:#8A93A3;margin:2px 0 12px">answer from the analysed events · tap a time to play that part</div>', unsafe_allow_html=True)
+                st.markdown('<div style="font-size:12px;color:#8A93A3;margin:2px 0 12px">answer from the analysed events · the underlined time jumps to that part</div>', unsafe_allow_html=True)
         else:
             st.markdown('<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
 
