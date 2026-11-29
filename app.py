@@ -408,6 +408,11 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .setup-h{{font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.3px;margin:0}} .setup-s{{font-size:13px;color:#5C6675;margin:4px 0 16px}}
 .snote{{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#5C6675;margin:2px 0 14px}}
 .st-key-cam_back,.st-key-cam_go{{margin-top:16px}}
+[data-testid=stAppViewBlockContainer],[data-testid=stMain] .block-container{{animation:sbmFade .22s ease-out}}
+@keyframes sbmFade{{from{{opacity:0}}to{{opacity:1}}}}
+[data-testid=stModal]>div,[data-testid=stPopoverBody]{{animation:sbmPop .18s ease-out}}
+@keyframes sbmPop{{from{{opacity:0;transform:scale(.97)}}to{{opacity:1;transform:scale(1)}}}}
+.stApp button{{transition:background-color .15s ease,border-color .15s ease,color .15s ease}}
 .prevbox{{height:140px;border:1.5px dashed #D5D0C8;border-radius:12px;background:#F1EEE9;display:flex;align-items:center;justify-content:center;text-align:center;color:#8A8274;font-size:13px}}
 [class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:252px;right:16px;bottom:18px;z-index:999;width:auto!important;max-width:none!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 20px 14px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
 @keyframes tin{{from{{transform:translateY(100%)}}to{{transform:none}}}}
@@ -1186,30 +1191,35 @@ def page_ask(child: dict) -> None:
             st.session_state.ask_attach = None
             st.rerun()
 
-    def app_files_popover() -> None:
-        with st.popover("\U0001F4CE Attach", help="Attach a file already in this app", use_container_width=True):
-            def pick(nm: str) -> None:
-                if st.button(nm, key=f"ask_pick_{nm}", use_container_width=True):
-                    st.session_state.ask_attach = _h.escape(nm)
-                    st.rerun()
-            st.markdown('<div class="sect">Live</div>', unsafe_allow_html=True)
-            st.caption("No live recordings yet. Live clips arrive in stage 2.")
-            st.markdown('<div class="sect" style="margin-top:10px">Recorded</div>', unsafe_allow_html=True)
-            rec = ["crib_friday_night.mp4", "crib_thursday.mp4", "crib_wednesday_a.mp4", "crib_tuesday.mp4"] if demo_on() else []
-            if not rec:
-                st.caption("No recorded clips yet.")
-            for nm in rec:
-                pick(nm)
-            st.markdown('<div class="sect" style="margin-top:10px">Uploads</div>', unsafe_allow_html=True)
-            if demo_on():
-                ups = [r[0] for r in DEMO_UPLOADS]
-            else:
-                d = child_dir(child["id"])
-                ups = [pp.name for pp in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if pp.name != "meta.json"]
-            if not ups:
-                st.caption("No files in the app yet. Add one in Uploads.")
-            for nm in ups:
-                pick(nm)
+    @st.dialog("Attach a file")
+    def attach_dialog() -> None:
+        def pick(nm: str, tab: str) -> None:
+            if st.button(nm, key=f"ask_pick_{tab}_{nm}", use_container_width=True):
+                st.session_state.ask_attach = _h.escape(nm)
+                st.session_state.ask_attach_open = False
+                st.rerun()
+        live = []
+        rec = ["crib_friday_night.mp4", "crib_thursday.mp4", "crib_wednesday_a.mp4", "crib_tuesday.mp4"] if demo_on() else []
+        if demo_on():
+            ups = [r[0] for r in DEMO_UPLOADS]
+        else:
+            d = child_dir(child["id"])
+            ups = [pp.name for pp in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if pp.name != "meta.json"]
+        def listing(files, empty, tab):
+            files = list(dict.fromkeys(files))
+            if not files:
+                st.caption(empty)
+            for nm in files:
+                pick(nm, tab)
+        tab_all, tab_live, tab_rec, tab_up = st.tabs(["All", "Live", "Recorded", "Uploaded"])
+        with tab_all:
+            listing(live + rec + ups, "No files in the app yet. Add one in Uploads.", "all")
+        with tab_live:
+            listing(live, "No live recordings yet. Live clips arrive in stage 2.", "live")
+        with tab_rec:
+            listing(rec, "No recorded clips yet.", "rec")
+        with tab_up:
+            listing(ups, "No uploaded files yet. Add one in Uploads.", "up")
 
     def history_popover() -> None:
         with st.popover("History", use_container_width=True):
@@ -1227,7 +1237,19 @@ def page_ask(child: dict) -> None:
             if not past:
                 st.caption("No past chats yet.")
             for i, c in enumerate(past):
-                hcol, dcol = st.columns([5, 1])
+                if st.session_state.get("ask_ren") == i:
+                    new_t = st.text_input("Rename chat", value=c["title"], key=f"ask_ren_in_{i}", label_visibility="collapsed", placeholder="Chat name")
+                    rc1, rc2 = st.columns(2)
+                    if rc1.button("Save", key=f"ask_ren_ok_{i}", type="primary", use_container_width=True):
+                        if new_t.strip():
+                            past[i]["title"] = new_t.strip()[:60]
+                        st.session_state.ask_ren = None
+                        st.rerun()
+                    if rc2.button("Cancel", key=f"ask_ren_no_{i}", use_container_width=True):
+                        st.session_state.ask_ren = None
+                        st.rerun()
+                    continue
+                hcol, rcol, dcol = st.columns([7, 1, 1])
                 with hcol:
                     if st.button(c["title"], key=f"ask_hist_{i}", use_container_width=True):
                         cur = st.session_state.get("ask_log", [])
@@ -1236,6 +1258,11 @@ def page_ask(child: dict) -> None:
                             past.append({"title": t, "msgs": cur})
                         st.session_state.ask_log = past.pop(i)["msgs"]
                         st.session_state.ask_attach = None
+                        st.rerun()
+                with rcol:
+                    if st.button("✎", key=f"ask_ren_{i}", type="tertiary", help="Rename this chat", use_container_width=True):
+                        st.session_state.ask_ren = i
+                        st.session_state.ask_del = None
                         st.rerun()
                 with dcol:
                     if st.session_state.get("ask_del") == i:
@@ -1246,6 +1273,7 @@ def page_ask(child: dict) -> None:
                     else:
                         if st.button("✕", key=f"ask_del_{i}", type="tertiary", help="Delete this chat", use_container_width=True):
                             st.session_state.ask_del = i
+                            st.session_state.ask_ren = None
                             st.rerun()
             if st.session_state.get("ask_del") is not None:
                 st.caption("Press ✓ to confirm delete, or pick another chat to cancel.")
@@ -1256,7 +1284,10 @@ def page_ask(child: dict) -> None:
         with hs1:
             history_popover()
         with hs2:
-            app_files_popover()
+            if st.button("\U0001F4CE Attach", key="ask_attach_btn", use_container_width=True):
+                st.session_state.ask_attach_open = True
+            if st.session_state.get("ask_attach_open"):
+                attach_dialog()
 
     def submit(text: str, files) -> None:
         for f in files or []:
