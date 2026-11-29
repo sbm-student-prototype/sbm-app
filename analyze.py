@@ -3,6 +3,7 @@
 Fully local, no API keys, no network:
 - movement events from frame differencing (OpenCV)
 - cry events from the audio track (ffmpeg -> numpy spectral heuristic)
+- child position events from a person detector (vision.py)
 - one snapshot frame per event for the event log
 
 Everything returned is plain JSON-serialisable data so app.py can store it
@@ -203,11 +204,27 @@ def _snapshot(path: Path, t: float, dest: Path) -> str | None:
         return None
 
 
+def detect_child(path: Path) -> dict:
+    """Child presence and crib events from the person detector.
+
+    Kept in its own module so the detector can be swapped without touching
+    the audio and motion paths, and so a missing model file only disables
+    these events instead of breaking analysis.
+    """
+    try:
+        import vision
+        return vision.analyse_child(path)
+    except Exception:
+        return {"child_detected": None, "samples": 0, "events": [],
+                "note": "person detector not available"}
+
+
 def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
     """Full analysis of one clip. Returns JSON-serialisable results."""
     path = Path(path)
     info = probe(path)
-    events = detect_cry(path) + detect_motion(path)
+    child = detect_child(path)
+    events = detect_cry(path) + detect_motion(path) + child["events"]
     events.sort(key=lambda e: e["start"])
     if snaps_dir is not None:
         snaps_dir = Path(snaps_dir)
@@ -224,5 +241,6 @@ def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
         "height": info["height"],
         "fps": info["fps"],
         "analyzed_at": datetime.now().isoformat(timespec="seconds"),
+        "child": {k: child[k] for k in ("child_detected", "samples", "samples_with_child") if k in child},
         "events": events,
     }

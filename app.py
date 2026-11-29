@@ -161,10 +161,40 @@ def parse_t(text: str) -> float | None:
     return (int(m.group(1)) * 60 if m.group(1) else 0) + float(m.group(2))
 
 
+# one place that names every event type the analysers can produce
+EVENT_LABEL = {
+    "cry": "Cry",
+    "movement": "Movement",
+    "stood_up": "Stood up",
+    "near_edge": "Near the edge",
+    "left_crib": "Left the crib",
+}
+EVENT_PHRASE = {
+    "cry": "crying",
+    "movement": "movement",
+    "stood_up": "the child standing up",
+    "near_edge": "the child near the edge",
+    "left_crib": "the child leaving the crib",
+}
+
+
+def ev_label(t: str) -> str:
+    return EVENT_LABEL.get(t, str(t).replace("_", " ").capitalize())
+
+
+def ev_kind(t: str) -> str:
+    return "cry" if t == "cry" else "warn"
+
+
+def ev_phrase(t: str) -> str:
+    return EVENT_PHRASE.get(t, ev_label(t).lower())
+
+
 @st.dialog("Correct event")
 def edit_event_dialog(child_id: str, ev: dict) -> None:
     st.caption(f"{ev['file']} · the clip itself is never changed, only the events read from it.")
-    typ = st.selectbox("Event type", ["Cry", "Movement"], index=0 if ev["type"] == "cry" else 1, key="ee_typ")
+    opts = list(EVENT_LABEL.values())
+    typ = st.selectbox("Event type", opts, index=opts.index(ev_label(ev["type"])) if ev_label(ev["type"]) in opts else 0, key="ee_typ")
     s_in = st.text_input("Starts at (mm:ss)", value=fmt_t(ev["start"]), key="ee_s")
     e_in = st.text_input("Ends at (mm:ss)", value=fmt_t(ev["end"]), key="ee_e")
     c1, c2 = st.columns(2)
@@ -176,7 +206,8 @@ def edit_event_dialog(child_id: str, ev: dict) -> None:
         ans = load_analysis(child_id)
         for e0 in ans.get(ev["file"], {}).get("events", []):
             if e0["start"] == ev["start"] and e0["end"] == ev["end"] and e0["type"] == ev["type"]:
-                e0.update({"type": "cry" if typ == "Cry" else "movement", "start": sv, "end": evv, "corrected": True})
+                key_of = {v: k for k, v in EVENT_LABEL.items()}
+                e0.update({"type": key_of.get(typ, "cry"), "start": sv, "end": evv, "corrected": True})
                 break
         save_analysis(child_id, ev["file"], ans[ev["file"]])
         st.session_state.rec_edit = None
@@ -213,11 +244,12 @@ def answer_question(q: str, child_id: str, attach: str | None) -> dict:
         an = load_analysis(child_id).get(attach)
         if an is None:
             return {"text": f"{attach} has not been analysed yet.", "chips": []}
-        return {"text": f"{attach} was analysed ({fmt_t(an.get('duration') or 0)}) and no cry or movement events were found in it.", "chips": []}
+        return {"text": f"{attach} was analysed ({fmt_t(an.get('duration') or 0)}) and no events were found in it.", "chips": []}
     if not evs:
         return {"text": "There are no analysed clips yet. Upload a clip in Uploads (or attach one here) and its events can be searched.", "chips": []}
     cry = [e for e in evs if e["type"] == "cry"]
     mov = [e for e in evs if e["type"] == "movement"]
+    child = [e for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib")]
 
     def chips(sel):
         return [{"label": f"{fmt_t(e['start'])} to {fmt_t(e['end'])}", "file": e["file"], "start": e["start"]} for e in sel]
@@ -227,10 +259,10 @@ def answer_question(q: str, child_id: str, attach: str | None) -> dict:
         t = int(mt.group(1)) * 60 + int(mt.group(2))
         hits = [e for e in evs if e["start"] - 1 <= t <= e["end"] + 1]
         if hits:
-            kinds = " and ".join(sorted({"crying" if e["type"] == "cry" else "movement" for e in hits}))
+            kinds = " and ".join(sorted({ev_phrase(e["type"]) for e in hits}))
             return {"text": f"At {fmt_t(t)} there was {kinds}.", "chips": chips(hits)}
         near = min(evs, key=lambda e: min(abs(e["start"] - t), abs(e["end"] - t)))
-        return {"text": f"Nothing was detected at {fmt_t(t)}. The nearest event is {'a cry' if near['type'] == 'cry' else 'movement'} at {fmt_t(near['start'])} in {near['file']}.", "chips": chips([near])}
+        return {"text": f"Nothing was detected at {fmt_t(t)}. The nearest event is {ev_phrase(near['type'])} at {fmt_t(near['start'])} in {near['file']}.", "chips": chips([near])}
     if "cry" in ql or "cried" in ql or "crying" in ql:
         if not cry:
             return {"text": "No crying was detected" + (f" in {attach}." if attach else " in any analysed clip."), "chips": []}
@@ -238,14 +270,29 @@ def answer_question(q: str, child_id: str, attach: str | None) -> dict:
         files = {e["file"] for e in cry}
         where = f" in {attach}" if attach else (f" in {next(iter(files))}" if len(files) == 1 else "")
         return {"text": f"Crying detected {noun}{where}. Tap a time to play that part.", "chips": chips(cry)}
-    if "mov" in ql or "stood" in ql or "stand" in ql:
-        if not mov:
-            return {"text": "No movement events were detected" + (f" in {attach}." if attach else "."), "chips": []}
-        noun = "once" if len(mov) == 1 else f"{len(mov)} times"
-        files = {e["file"] for e in mov}
+    said = {"cry": "Crying was detected", "movement": "Movement was detected",
+            "stood_up": "Standing up was detected", "near_edge": "The child was near the edge",
+            "left_crib": "The child left the crib"}
+
+    def only(kind: str, none_text: str) -> dict:
+        sel = [e for e in evs if e["type"] == kind]
+        if not sel:
+            return {"text": none_text + (f" in {attach}." if attach else "."), "chips": []}
+        noun = "once" if len(sel) == 1 else f"{len(sel)} times"
+        files = {e["file"] for e in sel}
         where = f" in {attach}" if attach else (f" in {next(iter(files))}" if len(files) == 1 else "")
-        return {"text": f"Movement detected {noun}{where}. Tap a time to play that part.", "chips": chips(mov)}
-    return {"text": f"{len(evs)} events found ({len(cry)} cry, {len(mov)} movement)" + (f" in {attach}." if attach else " across the analysed clips.") + " Tap a time to play that part.", "chips": chips(evs[:6])}
+        return {"text": f"{said[kind]} {noun}{where}. Tap a time to play that part.", "chips": chips(sel)}
+
+    if "stood" in ql or "stand" in ql:
+        return only("stood_up", "No standing up was detected")
+    if "edge" in ql:
+        return only("near_edge", "The child was not near the edge")
+    if "left" in ql or "crib" in ql:
+        return only("left_crib", "The child was not seen leaving the crib")
+    if "mov" in ql:
+        return only("movement", "No movement events were detected")
+    bits = f"{len(cry)} cry, {len(mov)} movement" + (f", {len(child)} child position" if child else "")
+    return {"text": f"{len(evs)} events found ({bits})" + (f" in {attach}." if attach else " across the analysed clips.") + " Tap a time to play that part.", "chips": chips(evs[:6])}
 
 
 # ---------------------------------------------------------------- ui helpers
@@ -1136,7 +1183,8 @@ def page_uploads(child: dict) -> None:
                         evs = an.get("events", [])
                         cry = sum(1 for e in evs if e["type"] == "cry")
                         mov = sum(1 for e in evs if e["type"] == "movement")
-                        bits = ([f"{cry} cry"] if cry else []) + ([f"{mov} movement"] if mov else [])
+                        chd = sum(1 for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib"))
+                        bits = ([f"{cry} cry"] if cry else []) + ([f"{mov} movement"] if mov else []) + ([f"{chd} child position"] if chd else [])
                         dur = f" · {fmt_t(an['duration'])}" if an.get("duration") else ""
                         meta = f"{u['uploaded'].replace('T', ' ')}{dur} · {u['size'] / 1e6:.1f} MB · {len(evs)} events" + (f" ({', '.join(bits)})" if bits else "")
                         rows += uprow(u["name"], meta, "analysed", "cry" if cry else "calm", intact)
@@ -1170,13 +1218,13 @@ def page_uploads(child: dict) -> None:
                 if an is not None:
                     evs = an.get("events", [])
                     if evs:
-                        lines = " · ".join(f"{fmt_t(e['start'])} {'Cry' if e['type'] == 'cry' else 'Movement'}" for e in evs[:8])
+                        lines = " · ".join(f"{fmt_t(e['start'])} {ev_label(e['type'])}" for e in evs[:8])
                         st.markdown(f'<div style="font-size:12.5px;font-weight:650;margin-top:12px">{len(evs)} events read from this clip</div>'
                                     f'<div style="font-size:11.5px;color:#7A8496;margin-top:4px">{lines}</div>'
                                     '<div style="font-size:11.5px;color:#7A8496;margin:4px 0 18px">Read automatically from the clip. The file is not changed.</div>', unsafe_allow_html=True)
                     else:
-                        st.markdown('<div style="font-size:12.5px;color:#7A8496;margin-top:12px">Analysed. No cry or movement events found in this clip.</div>', unsafe_allow_html=True)
-    note_card("upnote", "Nothing is uploaded anywhere: the file stays in this app's data folder on this laptop. Originals are saved read-only and checked against a fingerprint (sha256).")
+                        st.markdown('<div style="font-size:12.5px;color:#7A8496;margin-top:12px">Analysed. No events found in this clip.</div>', unsafe_allow_html=True)
+    note_card("upnote", "Nothing is uploaded anywhere: the file stays in this app's data folder on this laptop. Originals are saved read-only and checked against a fingerprint (sha256). Detection can make mistakes.")
 
 
 def add_clip_ui(child: dict, key: str) -> None:
@@ -1184,7 +1232,7 @@ def add_clip_ui(child: dict, key: str) -> None:
     if rf and st.button("Save to Uploads", type="primary", use_container_width=True, key=key + "_save"):
         saved = [save_upload(child["id"], f.name, f.getvalue()) for f in rf]
         for nm in saved:
-            with st.spinner(f"Analysing {nm} for cry and movement..."):
+            with st.spinner(f"Analysing {nm} for cry, movement and the child in the frame..."):
                 analyze_new_upload(child["id"], nm)
         st.toast(f"Saved {len(rf)} clip(s) to Uploads. Originals are read-only.")
         st.rerun()
@@ -1262,8 +1310,8 @@ def page_recorded(child: dict) -> None:
                     if revs:
                         rows = ""
                         for e in revs:
-                            k2 = "cry" if e["type"] == "cry" else "warn"
-                            nm = "Cry" if e["type"] == "cry" else "Movement"
+                            k2 = ev_kind(e["type"])
+                            nm = ev_label(e["type"])
                             dur = max(0.1, e["end"] - e["start"])
                             conf = f" · confidence {e['confidence']}" if e.get("confidence") else ""
                             meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
@@ -1271,7 +1319,7 @@ def page_recorded(child: dict) -> None:
                             rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
                                      f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
                         st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
-                        labels = [f"{fmt_t(e['start'])} {'Cry' if e['type'] == 'cry' else 'Movement'} · {e['file']}" for e in revs]
+                        labels = [f"{fmt_t(e['start'])} {ev_label(e['type'])} · {e['file']}" for e in revs]
                         nonce = st.session_state.get("rec_edit_nonce", 0)
                         pick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i: "Correct an event..." if i is None else labels[i], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")
                         if pick is not None:
@@ -1340,12 +1388,16 @@ def page_recorded(child: dict) -> None:
                 st.markdown(f'<div class="sect">Days <span class="m">{len(days)} days · {len(ups)} clips</span></div>', unsafe_allow_html=True)
                 if not days:
                     st.markdown('<div class="empty"><div class="sm">No clips yet. Add one in Uploads.</div></div>', unsafe_allow_html=True)
+                ans_all = load_analysis(child["id"])
                 for dstr, items in sorted(days.items(), reverse=True):
                     dt = datetime.fromisoformat(dstr)
-                    th = "".join(f'<div class="thumb">{thumb_svg("calm")}</div>' for _ in items[:4])
+                    day_evs = [e for u in items for e in (ans_all.get(u["name"]) or {}).get("events", [])]
+                    kinds = "cry" if any(e["type"] == "cry" for e in day_evs) else ("warn" if day_evs else "calm")
+                    th = "".join(f'<div class="thumb">{thumb_svg(kinds if j == 0 else "calm")}</div>' for j, _ in enumerate(items[:4]))
+                    nev = f'{len(day_evs)} event{"s" if len(day_evs) != 1 else ""}'
                     r1, r2 = st.columns([9, 1.2])
                     r1.markdown(f'<div class="dayrow"><div class="dt"><div class="dow">{dt:%a}</div><div class="dd">{dt.day} {dt:%b}</div></div><div class="strip">{th}</div>'
-                                f'<div class="info"><div class="nm">{len(items)} clip{"s" if len(items) != 1 else ""} · 0 events</div><div class="meta">{items[0]["name"]}</div></div></div>', unsafe_allow_html=True)
+                                f'<div class="info"><div class="nm">{len(items)} clip{"s" if len(items) != 1 else ""} · {nev}</div><div class="meta">{items[0]["name"]}</div></div></div>', unsafe_allow_html=True)
                     if r2.button("Open ›", key=f"ropen_{dstr}", type="tertiary"):
                         st.session_state.rec_idx = [x[1][0] for x in dl].index(dstr); st.session_state.rec_day = True
                         st.rerun()
@@ -1354,7 +1406,7 @@ def page_recorded(child: dict) -> None:
             st.markdown('<div class="sect">Saved on this laptop</div>'
                         f'<div style="font-size:15px;font-weight:650;margin:8px 0">{len(ups)} clip{"s" if len(ups) != 1 else ""}</div>'
                         '<div style="font-size:12px;color:#7A8496;line-height:1.5">Nothing leaves the laptop. Clips stay in this app\'s data folder.</div>', unsafe_allow_html=True)
-    note_card("recnote", "Live events are not in this list. They appear on the Live tab while monitoring runs, and stop when it stops. In stage 1 there is no monitoring, so no events are listed here.")
+    note_card("recnote", "Live events are not in this list. They appear on the Live tab while monitoring runs, and stop when it stops. Detection can make mistakes.")
 
 
 def page_ask(child: dict) -> None:
@@ -1363,7 +1415,7 @@ def page_ask(child: dict) -> None:
     first = _h.escape(str(u.get("name", "")).split()[0] or "there")
     pc = palette(child["gender"])
     helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
-              'Ask answers from the events the app reads out of your uploaded clips. An attached file is copied into Uploads as a read-only original.</div>')
+              'Ask answers from the events the app reads out of your uploaded clips. An attached file is copied into Uploads as a read-only original. Detection can make mistakes, so check the clip.</div>')
     st.markdown('<style>[class*="st-key-chip_"] button{border-radius:999px!important;border:1px solid #E2E8F0!important;background:#fff!important;color:#3C4655!important;font-size:13px!important;font-weight:600!important;padding:8px 16px!important;white-space:nowrap}'
                 '[class*="st-key-chip_"] button p{white-space:nowrap}[class*="st-key-chip_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
 
