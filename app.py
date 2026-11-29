@@ -173,14 +173,14 @@ EXTRA_BASE_CSS = """
 [data-testid=stForm] [data-testid=stFormSubmitButton]{margin-top:10px}
 /* functional top bar: invisible click targets over the icon row */
 [class*="st-key-tbwrap"]{position:relative}
-.st-key-tb_actions{position:absolute;top:0;right:26px;height:64px;width:auto!important;z-index:900;display:flex;align-items:center}
+.st-key-tb_actions{position:absolute;top:0;right:0;height:64px;width:auto!important;z-index:900;display:flex;align-items:center}
 .st-key-tb_actions [data-testid=stHorizontalBlock]{gap:10px;flex-wrap:nowrap;align-items:center}
 .st-key-tb_actions [data-testid=stColumn]{padding:0!important;min-width:0!important}
 .st-key-tb_actions [data-testid=stColumn]:nth-child(1){width:68px!important;flex:0 0 68px!important}
 .st-key-tb_actions [data-testid=stColumn]:nth-child(2){width:28px!important;flex:0 0 28px!important}
 .st-key-tb_actions [data-testid=stColumn]:nth-child(n+3):nth-child(-n+5){width:34px!important;flex:0 0 34px!important}
 .st-key-tb_actions [data-testid=stColumn]:nth-child(6){width:32px!important;flex:0 0 32px!important}
-.st-key-tb_actions button{width:100%!important;height:34px!important;min-height:34px!important;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important;cursor:pointer}
+.st-key-tb_actions button{width:100%!important;height:34px!important;min-height:34px!important;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important;cursor:pointer;position:relative}
 .st-key-tb_actions button:hover{background:rgba(18,22,31,.05)!important;border-radius:50%}
 .st-key-tb_actions button p{display:none}
 .st-key-tb_actions button svg{display:none!important}
@@ -194,7 +194,7 @@ EXTRA_BASE_CSS = """
 [data-testid=stMainBlockContainer],.block-container{padding:0 14px 30px!important}
 .topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:auto;min-height:60px;flex-wrap:wrap;row-gap:6px}
 .hsearch{display:none!important}
-.st-key-tb_actions{right:12px}
+.st-key-tb_actions{right:-2px}
 header[data-testid=stHeader]{display:block!important;background:transparent!important;height:0!important}
 [data-testid=stToolbar]{display:block!important;position:static!important;right:auto!important}
 [data-testid=stExpandSidebarButton]{display:flex!important;align-items:center;justify-content:center;position:fixed;top:13px;left:10px;z-index:1000002;background:#fff;border:1px solid #E2E8F0;border-radius:10px;width:34px;height:34px;box-shadow:0 2px 8px rgba(18,22,31,.08)}
@@ -376,6 +376,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
 [class*="st-key-src_"] button:focus,[class*="st-key-src_"] button:focus-visible,[class*="st-key-src_"] button:active{{box-shadow:none!important;outline:none!important}}
+[data-testid=stPopover] button:focus,[data-testid=stPopover] button:focus-visible{{box-shadow:none!important;outline:none!important}}
 [class*="st-key-pick_"] button,[class*="st-key-src_"] button{{width:100%;justify-content:flex-start;gap:12px;text-align:left;border-radius:14px;padding:14px;min-height:0;box-shadow:none;color:#12161F}}
 [class*="st-key-pick_"] button::before,[class*="st-key-src_"] button::before{{content:"";flex:0 0 auto;border-radius:50%}}
 [class*="st-key-pick_"] button::before{{width:38px;height:38px}}
@@ -465,21 +466,27 @@ def topbar(crumb: str) -> None:
     dark = bool(prefs.get("dark"))
     muted = bool(prefs.get("muted"))
     sp = icon("search", 15, "#8A93A3")
-    people = [{"name": u["name"]}] + list(members)
-    avs = "".join(f'<span class="av">{_h.escape((m.get("name") or "?")[:1].upper())}</span>' for m in people[:3])
+    avs = "".join(f'<span class="av">{_h.escape((m.get("name") or "?")[:1].upper())}</span>' for m in members[:3])
+    mem_span = (f'<span class="tb-memhide members">{avs}</span>\n' if members else "")
     with st.container(key="tbwrap"):
         st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
 <div class="topright"><div class="hsearch">{sp}<span>Search events</span></div>
-<span class="tb-memhide members">{avs}</span>
-<span class="tb-memhide addp">{icon("plus", 14, "#5C6675", 2.2)}</span>
+{mem_span}<span class="tb-memhide addp">{icon("plus", 14, "#5C6675", 2.2)}</span>
 <span class="iconpill">{icon("bell", 16, "#3C4655", 1.7)}<i class="dot"></i></span>
 <span class="iconpill">{icon("sun" if dark else "moon", 16, "#3C4655", 1.7)}</span>
 <span class="iconpill">{icon("volume-x" if muted else "volume-2", 16, "#3C4655", 1.7)}</span>
 <div class="avatar">{_h.escape((u["name"][:1] or "B").upper())}</div></div></div>''', unsafe_allow_html=True)
+        if not members:
+            st.markdown('<style>.st-key-tb_actions [data-testid=stColumn]:nth-child(1){display:none!important}</style>', unsafe_allow_html=True)
+        tips = ["Members", "Add a member", "Notifications", "Light mode" if dark else "Dark mode", "Unmute sounds" if muted else "Mute sounds", "Account"]
+        tip_css = "".join(
+            f'.st-key-tb_actions [data-testid=stColumn]:nth-child({i}) button:hover::after{{content:"{t}";position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#1F2937;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:7px;white-space:nowrap;z-index:1000;pointer-events:none}}'
+            for i, t in enumerate(tips, start=1))
+        st.markdown(f"<style>{tip_css}</style>", unsafe_allow_html=True)
         with st.container(key="tb_actions"):
             c = st.columns(6, gap="small")
             with c[0]:
-                with st.popover(" ", help="Members"):
+                with st.popover(" "):
                     st.caption("People with access")
                     rel = u.get("relation")
                     st.markdown(f"**{_h.escape(u['name'])}** (you)" + (f" · {rel}" if rel else ""))
@@ -488,7 +495,7 @@ def topbar(crumb: str) -> None:
                     if not members:
                         st.caption("Only you so far. Add people with + or in Settings.")
             with c[1]:
-                with st.popover(" ", help="Add a member"):
+                with st.popover(" "):
                     st.caption("Add a member")
                     nm_i = st.text_input("Name", placeholder="e.g. Grandma", key="tb_inv_name")
                     rl_i = st.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="tb_inv_rel")
@@ -502,7 +509,7 @@ def topbar(crumb: str) -> None:
                             st.toast("Fill in name and relation.")
                     st.caption("Invite emails are not sent in stage 1.")
             with c[2]:
-                with st.popover(" ", help="Notifications"):
+                with st.popover(" "):
                     st.caption("Notifications")
                     if demo_on():
                         st.markdown("**Crying detected** · 2:30 PM (demo)")
@@ -510,16 +517,16 @@ def topbar(crumb: str) -> None:
                         st.caption("Demo items. Real alerts arrive in stage 2.")
                     else:
                         st.caption("No notifications yet. Cry and movement alerts arrive in stage 2.")
-            if c[3].button(" ", key="tb_moon", help="Light mode" if dark else "Dark mode"):
+            if c[3].button(" ", key="tb_moon"):
                 prefs["dark"] = not dark
                 save_user(u)
                 st.rerun()
-            if c[4].button(" ", key="tb_mute", help="Unmute sounds" if muted else "Mute sounds"):
+            if c[4].button(" ", key="tb_mute"):
                 prefs["muted"] = not muted
                 save_user(u)
                 st.rerun()
             with c[5]:
-                with st.popover(" ", help="Account"):
+                with st.popover(" "):
                     st.markdown(f"**{_h.escape(u['name'])}**")
                     st.caption(st.session_state.email + (f" · {u.get('relation')}" if u.get("relation") else ""))
                     if st.button("Settings", key="tb_acc_set", use_container_width=True):
@@ -1178,20 +1185,33 @@ def page_ask(child: dict) -> None:
             st.rerun()
 
     def app_files_popover() -> None:
-        with st.popover("＋", help="Attach a file already in this app", use_container_width=True):
-            st.caption("Attach a file already in this app")
-            d = child_dir(child["id"])
-            files = [p for p in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if p.name != "meta.json"]
-            if not files:
-                st.caption("No files in the app yet. Add one in Uploads.")
-            for p in files:
-                if st.button(p.name, key=f"ask_pick_{p.name}", use_container_width=True):
-                    st.session_state.ask_attach = _h.escape(p.name)
+        with st.popover("\U0001F4CE Attach", help="Attach a file already in this app", use_container_width=True):
+            def pick(nm: str) -> None:
+                if st.button(nm, key=f"ask_pick_{nm}", use_container_width=True):
+                    st.session_state.ask_attach = _h.escape(nm)
                     st.rerun()
+            st.markdown('<div class="sect">Live</div>', unsafe_allow_html=True)
+            st.caption("No live recordings yet. Live clips arrive in stage 2.")
+            st.markdown('<div class="sect" style="margin-top:10px">Recorded</div>', unsafe_allow_html=True)
+            rec = ["crib_friday_night.mp4", "crib_thursday.mp4", "crib_wednesday_a.mp4", "crib_tuesday.mp4"] if demo_on() else []
+            if not rec:
+                st.caption("No recorded clips yet.")
+            for nm in rec:
+                pick(nm)
+            st.markdown('<div class="sect" style="margin-top:10px">Uploads</div>', unsafe_allow_html=True)
+            if demo_on():
+                ups = [r[0] for r in DEMO_UPLOADS]
+            else:
+                d = child_dir(child["id"])
+                ups = [pp.name for pp in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if pp.name != "meta.json"]
+            if not ups:
+                st.caption("No files in the app yet. Add one in Uploads.")
+            for nm in ups:
+                pick(nm)
 
     def history_popover() -> None:
         with st.popover("History", use_container_width=True):
-            if st.button("New chat", key="ask_new", use_container_width=True):
+            if st.button("＋  New chat", key="ask_new", type="primary", use_container_width=True):
                 log = st.session_state.get("ask_log", [])
                 if log:
                     title = (log[0]["q"] if isinstance(log[0], dict) else log[0])[:40]
@@ -1200,24 +1220,37 @@ def page_ask(child: dict) -> None:
                 st.session_state.ask_attach = None
                 st.rerun()
             past = st.session_state.get("ask_chats", [])
+            if past:
+                st.markdown('<hr style="margin:10px 0 4px;border:none;border-top:1px solid #E5E8EE">', unsafe_allow_html=True)
             if not past:
                 st.caption("No past chats yet.")
             for i, c in enumerate(past):
-                if st.button(c["title"], key=f"ask_hist_{i}", use_container_width=True):
-                    cur = st.session_state.get("ask_log", [])
-                    if cur:
-                        t = (cur[0]["q"] if isinstance(cur[0], dict) else cur[0])[:40]
-                        past.append({"title": t, "msgs": cur})
-                    st.session_state.ask_log = past.pop(i)["msgs"]
-                    st.session_state.ask_attach = None
-                    st.rerun()
+                hcol, dcol = st.columns([5, 1])
+                with hcol:
+                    if st.button(c["title"], key=f"ask_hist_{i}", use_container_width=True):
+                        cur = st.session_state.get("ask_log", [])
+                        if cur:
+                            t = (cur[0]["q"] if isinstance(cur[0], dict) else cur[0])[:40]
+                            past.append({"title": t, "msgs": cur})
+                        st.session_state.ask_log = past.pop(i)["msgs"]
+                        st.session_state.ask_attach = None
+                        st.rerun()
+                with dcol:
+                    if st.session_state.get("ask_del") == i:
+                        if st.button("✓", key=f"ask_delok_{i}", type="primary", help="Confirm delete", use_container_width=True):
+                            past.pop(i)
+                            st.session_state.ask_del = None
+                            st.rerun()
+                    else:
+                        if st.button("✕", key=f"ask_del_{i}", type="tertiary", help="Delete this chat", use_container_width=True):
+                            st.session_state.ask_del = i
+                            st.rerun()
+            if st.session_state.get("ask_del") is not None:
+                st.caption("Press ✓ to confirm delete, or pick another chat to cancel.")
 
-    hc1, hc2, hc3 = st.columns([5.0, 3.0, 2.0])
-    hc1.markdown('<div class="hsub" style="color:#9AA4B4;margin:0">Ask about what was recorded, or attach a file and ask about that.</div>', unsafe_allow_html=True)
-    hc2.markdown('<div style="display:inline-flex;background:#EEF0F4;border-radius:10px;padding:3px;float:right"><span style="font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)">All</span>'
-                 '<span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Live</span><span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Recorded</span></div>', unsafe_allow_html=True)
+    hc1, hc3 = st.columns([6.4, 3.6])
     with hc3:
-        hs1, hs2 = st.columns(2)
+        hs1, hs2 = st.columns([1, 1.7])
         with hs1:
             history_popover()
         with hs2:
