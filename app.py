@@ -429,6 +429,8 @@ header[data-testid=stHeader]{display:block!important;background:transparent!impo
 /* stacked cards keep an even, comfortable gap on a phone instead of touching */
 [data-testid=stHorizontalBlock]{row-gap:14px!important}
 [data-testid=stColumn]:has(.kpi){margin-bottom:14px!important}
+.agesp{display:none!important}
+.topbar .crumb{white-space:nowrap;font-size:12px;overflow:hidden;text-overflow:ellipsis}
 [class*="st-key-card_"]{margin-bottom:14px!important}
 .dayrow{flex-wrap:wrap;row-gap:10px}
 .dayrow .info{flex:1 1 100%!important;min-width:100%!important}
@@ -980,7 +982,7 @@ def screen_profile() -> None:
             c1, c2 = st.columns([1, 1.6])
             age = c1.number_input("Age", min_value=0, max_value=60, value=8, step=1, key="pf_age")
             with c2:
-                st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+                st.markdown('<div class="agesp" style="height:29px"></div>', unsafe_allow_html=True)
                 unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
             st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
             b1, b2 = st.columns(2)
@@ -1109,7 +1111,7 @@ def add_child_dialog() -> None:
         c1, c2 = st.columns([1, 1.6])
         age = c1.number_input("Age", min_value=0, max_value=60, value=8, step=1, key="ac_age")
         with c2:
-            st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+            st.markdown('<div class="agesp" style="height:29px"></div>', unsafe_allow_html=True)
             unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
         st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
         b1, b2 = st.columns(2)
@@ -1771,7 +1773,7 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
         c1, c2 = st.columns([1, 1.6])
         age = c1.number_input("Age", min_value=0, max_value=60, value=int(child.get("age", 0)), step=1, key="set_age")
         with c2:
-            st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+            st.markdown('<div class="agesp" style="height:29px"></div>', unsafe_allow_html=True)
             unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="set_unit")
         st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
         b1, b2 = st.columns(2)
@@ -1875,7 +1877,7 @@ def screen_app() -> None:
     # runs on every rerun (stable element slot): scroll to top on a page change, and drop the empty
     # zero-height element containers so the space under the top bar is the same 28px on every page
     _c.html("<script>const d=parent.document;" + ("const m=d.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);" if _changed else "") +
-            "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.getBoundingClientRect().height<1)e.style.display='none';});};"
+            "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.dataset.sbmh){e.style.display='';delete e.dataset.sbmh;}});d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.offsetParent!==null&&e.getBoundingClientRect().height<1&&e.innerText.trim()===''){e.style.display='none';e.dataset.sbmh='1';}});};"
             "hide();let n=0;const iv=setInterval(()=>{hide();if(++n>12)clearInterval(iv);},250);</script>", height=0)
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
 
