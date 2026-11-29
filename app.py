@@ -1,0 +1,1022 @@
+"""Smart Baby Monitor - student prototype, stage 1 (not a medical device).
+
+Stage 1 is the app shell: local account, child profiles, camera connection,
+uploads and navigation. The monitoring AI (person/movement detection, cry
+detection, event log, Ask search) is NOT in this stage.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+from datetime import datetime
+from pathlib import Path
+
+import streamlit as st
+
+ROOT = Path(__file__).parent
+DATA = Path(os.environ.get("SBM_DATA", ROOT / "data"))
+ICONS = ROOT / "assets" / "icons"
+NAVY, PINK = "#3C5A78", "#B5557C"
+VIDEO_TYPES = ["mp4", "mov", "m4v", "webm"]
+
+st.set_page_config(page_title="Smart Baby Monitor", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide")
+
+
+# ---------------------------------------------------------------- storage
+def _users_path() -> Path:
+    DATA.mkdir(parents=True, exist_ok=True)
+    return DATA / "users.json"
+
+
+def load_users() -> dict:
+    p = _users_path()
+    return json.loads(p.read_text("utf-8")) if p.exists() else {}
+
+
+def save_users(users: dict) -> None:
+    _users_path().write_text(json.dumps(users, indent=2), "utf-8")
+
+
+def hash_pw(password: str, salt: bytes) -> str:
+    # scrypt from the standard library: salted, slow, no extra install.
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()
+
+
+def create_user(name: str, email: str, password: str) -> str | None:
+    users = load_users()
+    email = email.strip().lower()
+    if email in users:
+        return "This email already has an account."
+    salt = secrets.token_bytes(16)
+    users[email] = {"name": name.strip(), "salt": salt.hex(), "hash": hash_pw(password, salt),
+                    "children": [], "created": datetime.now().isoformat(timespec="seconds")}
+    save_users(users)
+    return None
+
+
+def check_login(email: str, password: str) -> bool:
+    u = load_users().get(email.strip().lower())
+    if not u:
+        hash_pw(password, b"x" * 16)  # keep timing similar
+        return False
+    return hmac.compare_digest(hash_pw(password, bytes.fromhex(u["salt"])), u["hash"])
+
+
+def user() -> dict:
+    return load_users()[st.session_state.email]
+
+
+def save_user(u: dict) -> None:
+    users = load_users()
+    users[st.session_state.email] = u
+    save_users(users)
+
+
+def child_dir(child_id: str) -> Path:
+    d = DATA / "uploads" / child_id
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def list_uploads(child_id: str) -> list[dict]:
+    d = child_dir(child_id)
+    meta_p = d / "meta.json"
+    meta = json.loads(meta_p.read_text("utf-8")) if meta_p.exists() else {}
+    out = []
+    for p in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True):
+        if p.name == "meta.json" or p.suffix.lower().lstrip(".") not in VIDEO_TYPES:
+            continue
+        m = meta.get(p.name, {})
+        out.append({"path": p, "name": p.name, "size": p.stat().st_size, "sha": m.get("sha"),
+                    "uploaded": m.get("uploaded", datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"))})
+    return out
+
+
+def save_upload(child_id: str, name: str, data: bytes) -> str:
+    d = child_dir(child_id)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    dest = d / safe
+    n = 1
+    while dest.exists():
+        dest = d / f"{dest.stem}_{n}{dest.suffix}"
+        n += 1
+    dest.write_bytes(data)
+    os.chmod(dest, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)  # originals are read-only
+    meta_p = d / "meta.json"
+    meta = json.loads(meta_p.read_text("utf-8")) if meta_p.exists() else {}
+    meta[dest.name] = {"sha": sha256(dest), "uploaded": datetime.now().isoformat(timespec="seconds")}
+    meta_p.write_text(json.dumps(meta, indent=2), "utf-8")
+    return dest.name
+
+
+# ---------------------------------------------------------------- ui helpers
+from urllib.parse import quote
+
+
+def icon(name: str, size: int = 18, color: str = "currentColor", sw: float = 1.9) -> str:
+    svg = re.sub(r"<!--.*?-->", "", (ICONS / f"{name}.svg").read_text("utf-8"), flags=re.S)
+    svg = re.sub(r'\s(width|height)="24"', "", svg)
+    svg = svg.replace('stroke="currentColor"', f'stroke="{color}"').replace('stroke-width="2"', f'stroke-width="{sw}"')
+    svg = re.sub(r"\s+", " ", svg).replace("> <", "><").strip()
+    return svg.replace("<svg", f'<svg width="{size}" height="{size}" style="flex:0 0 auto;display:block"', 1)
+
+
+def uri(name: str, color: str = "#7A8496", sw: float = 1.9) -> str:
+    """Lucide icon as a CSS url() data URI (used for nav, inputs and option cards)."""
+    svg = re.sub(r"<!--.*?-->", "", (ICONS / f"{name}.svg").read_text("utf-8"), flags=re.S)
+    svg = re.sub(r'\s(width|height)="24"', "", svg)
+    svg = svg.replace('stroke="currentColor"', f'stroke="{color}"').replace('stroke-width="2"', f'stroke-width="{sw}"')
+    svg = re.sub(r"\s+", " ", svg).replace("> <", "><").strip()
+    return f'url("data:image/svg+xml,{quote(svg)}")'
+
+
+def logo_b64() -> str:
+    return base64.b64encode((ROOT / "assets" / "logo.png").read_bytes()).decode()
+
+
+def palette(gender: str | None) -> dict:
+    if gender == "girl":
+        return {"acc": PINK, "dark": "#85385A", "tint": "#FBEAF1", "line": "#F0CCDA", "soft": "#FDF3F7"}
+    return {"acc": NAVY, "dark": "#2E465E", "tint": "#E8EDF3", "line": "#C9D5E2", "soft": "#F1F4F8"}
+
+
+def current_child() -> dict | None:
+    if not st.session_state.get("email"):
+        return None
+    ch = user()["children"]
+    if not ch:
+        return None
+    return ch[min(st.session_state.get("child_idx", 0), len(ch) - 1)]
+
+
+NAV = [("live", "Live", "video"), ("recorded", "Recorded", "film"), ("uploads", "Uploads", "upload"), ("ask", "Ask", "search")]
+
+
+def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str | None = None, src: str | None = None) -> None:
+    acc, dark, tint, line, soft = p["acc"], p["dark"], p["tint"], p["line"], p["soft"]
+    nav_css = ""
+    import urllib.parse as _u
+    def _bg(pal):
+        svg = icon("baby", 16, pal["acc"], 1.8)
+        return f'{pal["tint"]} url("data:image/svg+xml,{_u.quote(svg)}") center/16px no-repeat'
+    tint_b, tint_g = _bg(palette("boy")), _bg(palette("girl"))
+    for key, _, ic in NAV + [("settings", "Settings", "settings")]:
+        on = key == page
+        nav_css += (f'.st-key-nav_{key} button{{background:{tint if on else "transparent"};color:{dark if on else "#3C4655"};font-weight:{600 if on else 400}}}'
+                    f'.st-key-nav_{key} button::before{{background:{acc if on else "#7A8496"};-webkit-mask:{uri(ic, "#000")} center/contain no-repeat;mask:{uri(ic, "#000")} center/contain no-repeat}}')
+    pick_css = ""
+    for key in ("boy", "girl"):
+        pp = palette(key)
+        on = pick == key
+        pick_css += (f'.st-key-pick_{key} button{{border:{"2px" if on else "1.5px"} solid {pp["acc"] if on else "#DDE1E8"};background:{pp["tint"] if on else "#fff"}}}'
+                     f'.st-key-pick_{key} button::before{{background:{pp["acc"]} {uri("baby", "#fff")} center/20px no-repeat}}'
+                     f'.st-key-pick_{key} button::after{{{"background:" + pp["acc"] + " " + uri("check", "#fff", 3) + " center/13px no-repeat;border:none" if on else "border:1.5px solid #C3CBD6;background:#fff"}}}')
+    src_css = ""
+    for key, ic in (("webcam", "laptop"), ("phone", "smartphone"), ("file", "file-video")):
+        on = src == key
+        src_css += (f'.st-key-src_{key} button{{border:{"2px" if on else "1.5px"} solid {acc if on else "#DDE1E8"};background:{soft if on else "#fff"}}}'
+                    f'.st-key-src_{key} button::before{{background:{tint if on else "#F2F4F7"} {uri(ic, dark if on else "#5C6675")} center/20px no-repeat}}'
+                    f'.st-key-src_{key} button::after{{{"background:" + acc + " " + uri("check", "#fff", 3) + " center/13px no-repeat;border:none" if on else "border:1.5px solid #C3CBD6;background:#fff"}}}')
+    sidebar = "" if shell else "[data-testid=stSidebar],[data-testid=stSidebarCollapsedControl]{display:none}"
+    st.markdown(f"""<style>
+:root{{--acc:{acc};--tint:{tint}}}
+html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;color:#12161F}}
+header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
+{sidebar}
+[data-testid=stElementContainer]:has(iframe[height="0"]){{display:none!important}}
+[data-testid=stMainBlockContainer],.block-container{{padding:0 26px 40px!important;max-width:none!important}}
+[data-testid=stSidebar]{{width:236px!important;min-width:236px!important;background:#fff;border-right:1px solid #E5E8EE}}
+[data-testid=stSidebarContent],[data-testid=stSidebarContent]>div{{padding:0!important}}
+[data-testid=stSidebarUserContent]{{padding:18px 14px 12px!important;width:100%!important;margin:0!important}}
+.st-key-kidwrap,[class*="st-key-nav_"],.sb-foot,.sb-logo{{margin-left:4px!important;margin-right:4px!important;width:auto!important}}
+.sb-logo .nm,.sb-logo .nv,.kid .t1,.kid .t2,.sb-status span{{white-space:nowrap}}
+.sb-logo{{padding:21px 8px 26px!important}}
+[class*="st-key-nav_"]{{margin:0}}
+[class*="st-key-nav_"] button{{height:37px!important;padding:0 10px!important}}
+[data-testid=stSidebar] [data-testid=stVerticalBlock]{{gap:4px}}
+.sb-logo{{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}}
+.sb-logo img{{width:30px;height:30px;border-radius:9px}}
+.sb-logo .nm{{font-size:14px;font-weight:650;letter-spacing:-.1px}}
+.sb-logo .nv{{font-size:11px;color:#5C6675;margin-top:2px}}
+/* nav buttons */
+[class*="st-key-nav_"] button{{width:100%;justify-content:flex-start;gap:0;border:none;border-radius:10px;padding:10px 10px;min-height:0;font-size:14px;box-shadow:none}}
+[class*="st-key-nav_"] button p{{font-size:14px;font-weight:inherit;text-align:left}}
+[class*="st-key-nav_"] button>div{{justify-content:flex-start!important;width:100%}}
+[class*="st-key-nav_"] button::before{{content:"";width:17px;height:17px;margin-right:10px;flex:0 0 auto}}
+[class*="st-key-nav_"] button:hover{{background:#F2F4F7;color:#12161F}}
+{nav_css}
+.sb-status{{display:flex;align-items:center;gap:9px;background:#F6F7F9;border:1px solid #E5E8EE;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;color:#3C4655;margin:0 0 8px}}
+.sb-status i{{width:8px;height:8px;border-radius:50%;display:block;flex:0 0 auto}}
+.sb-foot{{border-top:1px solid #EDEFF3;padding-top:10px;margin-top:6px}}
+/* child selector card */
+.st-key-kidwrap{{position:relative;margin:0 0 18px}}
+.kid{{display:flex;align-items:center;gap:10px;border:1px solid #DDE1E8;border-radius:12px;padding:9px 10px;background:#fff}}
+.kid .dotc{{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:0 0 auto}}
+.kid .t1{{font-size:14px;font-weight:650;line-height:1.15}} .kid .t2{{font-size:11.5px;color:#5C6675;margin-top:2px}} .kid .chev{{margin-left:auto}}
+.st-key-kidwrap [data-testid=stPopover]{{position:absolute;inset:0;width:100%}}
+.st-key-kidwrap [data-testid=stPopover] button{{width:100%;height:100%;opacity:0;cursor:pointer}}
+[data-testid=stPopoverBody] [data-testid=stVerticalBlock]{{gap:2px}}
+[data-testid=stPopoverBody]{{padding:8px!important;min-width:207px!important;box-shadow:0 8px 24px rgba(18,22,31,.14)}}
+[class*="st-key-kid"][class*="_b_"] button,[class*="st-key-kid"][class*="_g_"] button,.st-key-kidadd_x button{{display:flex;justify-content:flex-start!important;text-align:left;gap:10px;padding:8px!important;height:auto;min-height:0;border-radius:10px}}
+[class*="st-key-kid"] button>div{{justify-content:flex-start!important;text-align:left}}
+[class*="st-key-kid"] button p{{text-align:left;font-size:11.5px;color:#5C6675;line-height:1.3;margin:0}}
+[class*="st-key-kid"] button p strong{{font-size:13.5px;color:#12161F}}
+[class*="st-key-kid"] button::before{{content:"";width:30px;height:30px;border-radius:50%;flex:0 0 auto}}
+[class*="_b_"] button::before{{background:{tint_b}}} [class*="_g_"] button::before{{background:{tint_g}}}
+[class*="st-key-kidsel_"] button{{background:{tint}!important}}
+[class*="st-key-kidsel_"] button,[class*="st-key-kidopt_"] button{{border:none!important;box-shadow:none!important}}
+[class*="st-key-kidsel_"] button::after{{content:"✓";margin-left:auto;font-size:16px;color:{acc}}}
+.st-key-kidadd_x button p{{color:{acc}!important;font-weight:650;font-size:13.5px}}
+.st-key-kidadd_x button::before{{content:"+";display:flex;align-items:center;justify-content:center;border:1.5px dashed {acc};background:transparent!important;font-size:18px;color:{acc};width:30px;height:30px}}
+
+[data-testid=stPopoverBody] button{{width:100%;justify-content:flex-start;border:none;background:transparent;font-weight:600;border-radius:10px}}
+/* top bar */
+.topbar{{height:64px;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:-32px -26px 22px}}
+.topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
+.topright{{display:flex;align-items:center;gap:10px}}
+.hsearch{{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid #E5E8EE;border-radius:999px;padding:8px 13px;width:170px;font-size:12.5px;color:#8A93A3}}
+.members{{display:flex;align-items:center}}
+.members .av{{width:28px;height:28px;border-radius:50%;background:{tint};color:{dark};border:2px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-8px}}
+.members .av:first-child{{margin-left:0}}
+.members .addp{{width:28px;height:28px;border-radius:50%;border:1px dashed #C3CBD6;background:#fff;color:#5C6675;margin-left:7px;display:flex;align-items:center;justify-content:center}}
+.iconpill{{width:34px;height:34px;border-radius:50%;background:#fff;border:1px solid #DDE1E8;display:flex;align-items:center;justify-content:center;position:relative;flex:0 0 auto}}
+.iconpill .dot{{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:#D64545;border:1.5px solid #fff}}
+.avatar{{width:32px;height:32px;border-radius:50%;background:{tint};color:{dark};font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;border:1px solid {line};flex:0 0 auto}}
+/* cards */
+[class*="st-key-card"]{{background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:16px 18px}}
+[class*="st-key-card"]>[data-testid=stElementContainer]:last-child [data-testid=stMarkdownContainer]:last-child{{margin-bottom:0!important}}
+.card{{background:#fff;border:1px solid #E5E8EE;border-radius:14px}}
+.pad{{padding:16px 18px}}
+.h1{{font-size:22px;line-height:1.3;font-weight:680;letter-spacing:-.3px;margin:0}} .hsub{{font-size:13px;color:#5C6675;margin:4px 0 16px}}
+.kpi{{padding:16px 18px}} .kpi .lab{{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7A8496;font-weight:600}}
+.kpi .val{{font-size:28px;font-weight:680;letter-spacing:-.6px;margin-top:8px;display:flex;align-items:baseline;gap:8px}}
+.kpi .val small{{font-size:13px;font-weight:500;color:#5C6675;letter-spacing:0}} .kpi .note{{font-size:12px;color:#7A8496;margin-top:6px}}
+.sect{{font-size:13px;font-weight:650;color:#3C4655}} .sect .m{{font-weight:500;color:#8A93A3;font-size:12px;margin-left:6px}}
+.empty{{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:34px 24px}}
+.empty .big{{font-size:16px;font-weight:650}} .empty .sm{{font-size:13px;color:#5C6675;margin-top:6px;max-width:330px;line-height:1.5}}
+.camph{{height:392px;display:flex;align-items:center;justify-content:center;background:#F1EEE9;border:1.5px dashed #D5D0C8;border-radius:12px;text-align:center}}
+.chip{{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:999px}}
+.chip.cry{{background:#FDECEC;color:#A82F2F}} .chip.warn{{background:#FDF3E4;color:#96631A}} .chip.calm{{background:#EAF6F0;color:#2C7A52}}
+.chip.corr{{background:#EAF1FB;color:#2E5C9A}} .chip.neutral{{background:#EEF0F4;color:#5C6675}}
+.lockchip{{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#5C6675;background:#F2F4F7;border-radius:999px;padding:4px 9px}}
+.uprow{{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid #EDEFF3}}
+.uprow .thumb{{width:64px;height:42px;border-radius:8px;overflow:hidden;flex:0 0 auto}}
+.uprow .nm{{font-size:13.5px;font-weight:600}} .uprow .mt{{font-size:11.5px;color:#8A93A3;margin-top:3px}}
+.dayrow{{display:flex;align-items:center;gap:16px;padding:14px 16px;border-top:1px solid #EDEFF3}}
+.dayrow .dt{{width:74px;flex:0 0 auto}} .dayrow .dow{{font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:#8A93A3}}
+.dayrow .dd{{font-size:15px;font-weight:650;margin-top:2px}}
+.dayrow .strip{{display:flex;gap:5px;flex:0 0 auto}} .dayrow .strip .thumb{{width:44px;height:31px;border-radius:7px;overflow:hidden}}
+.dayrow .info{{flex:1;min-width:0}} .dayrow .info .nm{{font-size:13.5px;font-weight:600}} .dayrow .info .meta{{font-size:11.5px;color:#8A93A3;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.tl{{position:relative;padding-left:26px}} .tl:before{{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:2px;background:#E5E8EE}}
+.tlrow{{position:relative;display:flex;align-items:flex-start;gap:12px;padding:12px 0}}
+.tlrow .k{{position:absolute;left:-24px;top:18px;width:10px;height:10px;border-radius:50%;background:{acc};box-shadow:0 0 0 3px {tint}}}
+.tlrow.warn .k{{background:#E8A33D;box-shadow:0 0 0 3px #FBF0DE}} .tlrow.cry .k{{background:#D64545;box-shadow:0 0 0 3px #FBEAEA}}
+.tlrow .time{{width:52px;font-size:13px;font-weight:650;color:#3C4655;padding-top:2px}}
+.tlrow .nm{{font-size:14px;font-weight:600}} .tlrow .meta{{font-size:12px;color:#7A8496;margin-top:3px}}
+.demo-badge{{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#96631A;background:#FDF3E4;border-radius:999px;padding:3px 9px;margin-left:8px;vertical-align:middle}}
+/* Streamlit widgets to the mockup look */
+[data-testid=stBaseButton-primary],[data-testid=stBaseButton-primaryFormSubmit]{{background:{acc};border-color:{acc};color:#fff;border-radius:11px;font-weight:650;min-height:44px}}
+[data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{background:{acc};filter:brightness(.92);border-color:{acc};color:#fff}}
+[data-testid=stBaseButton-secondary],[data-testid=stBaseButton-secondaryFormSubmit]{{border-radius:11px;font-weight:600;border:1px solid #DDE1E8;background:#fff;color:#3C4655;min-height:44px}}
+[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input]{{border-radius:11px!important;background:#fff!important}}
+[data-baseweb=input],[data-baseweb=textarea]{{border:1px solid #DDE1E8!important}}
+[data-testid=stTextInput] [data-baseweb=base-input],[data-testid=stNumberInput] [data-baseweb=base-input],[data-testid=stTextArea] [data-baseweb=textarea]{{border:1px solid #DDE1E8!important;border-radius:10px!important;background:#fff!important}}
+[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea{{border:1px solid #DDE1E8!important;border-radius:10px!important;background:#fff!important}}
+[data-testid=stTextInput] label p,[data-testid=stNumberInput] label p,[data-testid=stTextArea] label p{{font-size:12.5px;font-weight:650;color:#3C4655}}
+[data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
+/* option cards (boy/girl, camera sources) are buttons styled as cards */
+[class*="st-key-pick_"] button,[class*="st-key-src_"] button{{width:100%;justify-content:flex-start;gap:12px;text-align:left;border-radius:14px;padding:14px;min-height:0;box-shadow:none;color:#12161F}}
+[class*="st-key-pick_"] button::before,[class*="st-key-src_"] button::before{{content:"";flex:0 0 auto;border-radius:50%}}
+[class*="st-key-pick_"] button::before{{width:38px;height:38px}}
+[class*="st-key-src_"] button::before{{width:38px;height:38px;border-radius:11px}}
+[class*="st-key-pick_"] button::after,[class*="st-key-src_"] button::after{{content:"";margin-left:auto;width:20px;height:20px;border-radius:50%;flex:0 0 auto}}
+[class*="st-key-pick_"] button>div,[class*="st-key-src_"] button>div{{justify-content:flex-start!important;text-align:left;width:100%}}
+[class*="st-key-pick_"] button p,[class*="st-key-src_"] button p{{font-size:12px;color:#5C6675;line-height:1.35;text-align:left}}
+[class*="st-key-pick_"] button p strong,[class*="st-key-src_"] button p strong{{font-size:14.5px;color:#12161F;font-weight:650}}
+{pick_css}{src_css}
+.st-key-unit [role=radiogroup]{{background:#EEF0F4;border-radius:10px;padding:3px;display:inline-flex;gap:0}}
+.st-key-unit label{{padding:5px 13px;border-radius:8px;margin:0}} .st-key-unit label>div:first-child,.st-key-unit [data-testid=stRadioOption]>div>div:first-child{{display:none}}
+.st-key-unit label:has(input:checked){{background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)}}
+.st-key-unit label p{{font-size:12.5px;font-weight:600;color:#5C6675}} .st-key-unit label:has(input:checked) p{{color:#12161F}}
+/* ask input */
+[data-testid=InputInstructions],[data-testid=stTextInput] [data-testid=InputInstructions]{{display:none!important}}
+[data-testid=stChatInput],[data-testid=stChatInput]>div{{border-radius:28px!important}}
+[data-testid=stChatInput]{{border:1px solid #DDE1E8!important;background:#fff!important;box-shadow:0 2px 8px rgba(18,22,31,.05)}}
+[data-testid=stChatInput] textarea{{font-size:14.5px}}
+[data-testid=stChatInput] button{{background:{acc}!important;color:#fff!important;border-radius:9px!important}}
+[data-testid=stBottom],[data-testid=stBottomBlockContainer]{{background:transparent!important}}
+/* setup card */
+[class*="st-key-setup"]{{background:#fff;border:1px solid #E8EBF0;border-radius:20px;box-shadow:0 10px 30px rgba(18,22,31,.07);padding:24px 32px 28px}}
+.setup-brand{{display:flex;align-items:center;justify-content:center;gap:10px;margin:48px 0 16px}}
+.setup-brand img{{width:34px;height:34px;border-radius:9px}} .setup-brand b{{font-size:16px;font-weight:650}}
+.steps{{display:flex;gap:6px;margin:0 0 6px}} .steps i{{flex:1;height:4px;border-radius:9px;display:block}}
+.stepl{{font-size:12.5px;font-weight:650;color:#6B7585;margin-bottom:18px}}
+.setup-h{{font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.3px;margin:0}} .setup-s{{font-size:13px;color:#5C6675;margin:4px 0 16px}}
+.snote{{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#5C6675;margin:2px 0 14px}}
+.prevbox{{height:140px;border:1.5px dashed #D5D0C8;border-radius:12px;background:#F1EEE9;display:flex;align-items:center;justify-content:center;text-align:center;color:#8A8274;font-size:13px}}
+[class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:252px;right:16px;bottom:18px;z-index:999;width:auto!important;max-width:none!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 20px 14px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
+@keyframes tin{{from{{transform:translateY(100%)}}to{{transform:none}}}}
+@keyframes tout{{to{{transform:translateY(100%);opacity:0;visibility:hidden}}}}
+.ferr{{display:flex;gap:6px;align-items:center;color:#D64545;font-size:12.5px;margin:-8px 0 10px}}
+.disc{{font-size:11.5px;color:#6B7585;text-align:center;margin-top:14px}}
+</style>""", unsafe_allow_html=True)
+
+
+def fld_err(key: str, value) -> None:
+    errs = st.session_state.setdefault("errs", {})
+    if key in errs and (str(value).strip() if value is not None else ""):
+        if errs[key] != "bad_login":
+            errs.pop(key, None)
+    if key in errs:
+        st.markdown(f'<style>.st-key-{key} [data-baseweb]{{border-color:#D64545!important}}.st-key-{key} [data-baseweb=input],.st-key-{key} [data-baseweb=textarea]{{box-shadow:0 0 0 1px #D64545!important}}.st-key-{key} input,.st-key-{key} textarea{{border-color:#D64545!important;box-shadow:none!important}}</style>'
+                    f'<div class="ferr">{icon("circle-alert", 13, "#D64545", 2)}{errs[key] if errs[key] != "bad_login" else "Wrong email or password."}</div>', unsafe_allow_html=True)
+
+
+def set_errs(d: dict) -> None:
+    st.session_state["errs"] = d
+    st.rerun()
+
+
+def mascot_b64() -> str:
+    p = Path(__file__).parent / "assets" / "mascot.png"
+    return base64.b64encode(p.read_bytes()).decode() if p.exists() else logo_b64()
+
+
+def note_card(key: str, text: str) -> None:
+    if st.session_state.get("dis_" + key):
+        return
+    with st.container(key="card_" + key):
+        c1, c2 = st.columns([40, 1])
+        c1.markdown(f'<div style="display:flex;gap:14px;align-items:center"><img src="data:image/png;base64,{mascot_b64()}" style="height:46px;width:auto;flex:0 0 auto"><div><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#8A93A3;margin-bottom:2px">GOOD TO KNOW</div><div style="font-size:13.5px;color:#3C4655;line-height:1.55">{text}</div></div></div>', unsafe_allow_html=True)
+        if c2.button("✕", key="x_" + key, type="tertiary", help="Dismiss"):
+            st.session_state["dis_" + key] = True
+            st.rerun()
+
+
+
+def go(page: str) -> None:
+    st.session_state.page = page
+    st.rerun()
+
+
+def topbar(crumb: str) -> None:
+    sp = icon("search", 15, "#8A93A3")
+    st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
+<div class="topright"><div class="hsearch">{sp}<span>Search events</span></div>
+<div class="members"><span class="av">B</span><span class="av">M</span><span class="av">A</span><span class="addp">{icon("plus", 14, "#5C6675", 2.2)}</span></div>
+<span class="iconpill">{icon("bell", 16, "#3C4655", 1.7)}<i class="dot"></i></span>
+<span class="iconpill">{icon("moon", 16, "#3C4655", 1.7)}</span>
+<span class="iconpill">{icon("volume-2", 16, "#3C4655", 1.7)}</span>
+<div class="avatar">{(user()["name"][:1] or "B").upper()}</div></div></div>''', unsafe_allow_html=True)
+
+
+def page_head(title: str, sub: str, actions: list | None = None) -> None:
+    if not actions:
+        st.markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
+        return
+    cols = st.columns([8] + [1.25] * len(actions))
+    cols[0].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
+    for col, (label, key, primary, msg) in zip(cols[1:], actions):
+        if col.button(label, key=key, type="primary" if primary else "secondary", use_container_width=True):
+            st.toast(msg)
+
+
+def demo_on() -> bool:
+    if "demo_p" not in st.session_state and os.environ.get("SBM_DEMO_DEFAULT"):
+        st.session_state["demo_p"] = True
+    return bool(st.session_state.get("demo_p"))
+
+
+def thumb_svg(kind: str = "calm") -> str:
+    fill = {"cry": "#F6DADA", "warn": "#F7E7CE", "calm": "#E7EFE9"}[kind]
+    body = {"cry": "#D9A9A9", "warn": "#D9BE95", "calm": "#B9CBBB"}[kind]
+    return (f'<svg viewBox="0 0 58 40" width="100%" height="100%"><rect width="58" height="40" fill="{fill}"/>'
+            f'<rect x="8" y="9" width="42" height="24" rx="3" fill="none" stroke="#B9A98F" stroke-width="1.4"/>'
+            f'<ellipse cx="29" cy="24" rx="11" ry="7" fill="{body}"/><circle cx="29" cy="19" r="4.6" fill="{body}"/></svg>')
+
+
+# ---------------------------------------------------------------- setup screens
+def setup_brand() -> None:
+    st.markdown(f'<div class="setup-brand"><img src="data:image/png;base64,{logo_b64()}"><b>Smart Baby Monitor</b></div>', unsafe_allow_html=True)
+
+
+def steps_html(n: int, acc: str) -> str:
+    bars = "".join(f'<i style="background:{acc if i < n else "#E1E5EB"}"></i>' for i in range(3))
+    return f'<div class="steps">{bars}</div><div class="stepl">Step {n} of 3</div>'
+
+
+def field_icons(items: dict) -> None:
+    css = "".join(f'.st-key-{k} input{{background:{uri(ic, "#8A93A3", 1.7)} 14px center/18px no-repeat!important;padding-left:42px!important}}' for k, ic in items.items())
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+
+
+def snote(ic: str, text: str) -> None:
+    st.markdown(f'<div class="snote">{icon(ic, 15, "#6B7585", 1.8)}{text}</div>', unsafe_allow_html=True)
+
+
+def screen_auth() -> None:
+    p = palette(None)
+    inject_css(p, shell=False)
+    field_icons({"su_name": "user-round", "su_email": "mail", "su_pw": "lock", "si_email": "mail", "si_pw": "lock"})
+    _, mid, _ = st.columns([1, 1.45, 1])
+    mode = st.session_state.get("auth_mode", "create")
+    with mid:
+        setup_brand()
+        with st.container(key="setup_auth"):
+            if mode == "create":
+                st.markdown(steps_html(1, p["acc"]) + '<div class="setup-h">Create account</div><div class="setup-s">Your own login for this app.</div>', unsafe_allow_html=True)
+                with st.form("create", border=False):
+                    name = st.text_input("Your name", placeholder="Full name", key="su_name")
+                    fld_err("su_name", name)
+                    email = st.text_input("Email", placeholder="name@example.com", key="su_email")
+                    fld_err("su_email", email)
+                    pw = st.text_input("Password", type="password", key="su_pw", help="At least 8 characters.")
+                    fld_err("su_pw", pw)
+                    snote("users", "You can invite members later.")
+                    go_ = st.form_submit_button("Create account", type="primary", use_container_width=True)
+                if go_:
+                    e = {}
+                    if not name.strip():
+                        e["su_name"] = "Please fill in your name."
+                    if not email.strip():
+                        e["su_email"] = "Please fill in your email."
+                    elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
+                        e["su_email"] = "This email does not look right."
+                    if not pw:
+                        e["su_pw"] = "Please fill in a password."
+                    elif len(pw) < 8:
+                        e["su_pw"] = "The password needs at least 8 characters."
+                    if e:
+                        set_errs(e)
+                    else:
+                        err = create_user(name, email, pw)
+                        if err:
+                            set_errs({"su_email": err})
+                        else:
+                            st.session_state.pop("errs", None)
+                            st.session_state.email = email.strip().lower()
+                            st.session_state.stage = "profile"
+                            st.rerun()
+                if st.button("Already have an account? Sign in", key="to_signin", type="tertiary"):
+                    st.session_state.auth_mode = "signin"
+                    st.session_state.pop("errs", None)
+                    st.rerun()
+            else:
+                st.markdown('<div class="setup-h">Sign in</div><div class="setup-s">Welcome back.</div>', unsafe_allow_html=True)
+                with st.form("signin", border=False):
+                    email = st.text_input("Email", key="si_email")
+                    fld_err("si_email", email)
+                    pw = st.text_input("Password", type="password", key="si_pw")
+                    fld_err("si_pw", pw)
+                    go_ = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+                if go_:
+                    e = {}
+                    if not email.strip():
+                        e["si_email"] = "Please fill in your email."
+                    if not pw:
+                        e["si_pw"] = "Please fill in your password."
+                    if e:
+                        set_errs(e)
+                    if check_login(email, pw):
+                        st.session_state.pop("errs", None)
+                        st.session_state.email = email.strip().lower()
+                        st.session_state.stage = "app" if user()["children"] else "profile"
+                        st.rerun()
+                    else:
+                        set_errs({"si_pw": "bad_login"})
+                if st.button("New here? Create account", key="to_create", type="tertiary"):
+                    st.session_state.auth_mode = "create"
+                    st.session_state.pop("errs", None)
+                    st.rerun()
+        st.markdown('<div class="disc">Student prototype. Not a medical device. Everything stays on this laptop.</div>', unsafe_allow_html=True)
+
+
+def screen_profile() -> None:
+    adding = st.session_state.get("adding_child", False)
+    gender = st.session_state.setdefault("pf_gender", "boy")
+    p = palette(gender)
+    inject_css(p, shell=False, pick=gender)
+    _, mid, _ = st.columns([1, 1.45, 1])
+    with mid:
+        setup_brand()
+        with st.container(key="setup_profile"):
+            st.markdown(steps_html(2, p["acc"]) + '<div class="setup-h">Child profile</div><div class="setup-s">Tell the app about your child.</div>', unsafe_allow_html=True)
+            name = st.text_input("Child's name", placeholder="e.g. Omar", key="pf_name")
+            fld_err("pf_name", name)
+            c1, c2 = st.columns([1, 1.6])
+            age = c1.number_input("Age", min_value=0, max_value=60, value=8, step=1, key="pf_age")
+            with c2:
+                st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+                unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
+            st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
+            b1, b2 = st.columns(2)
+            if b1.button("**Boy**  \nNavy accent", key="pick_boy", use_container_width=True):
+                st.session_state.pf_gender = "boy"
+                st.rerun()
+            if b2.button("**Girl**  \nSoft pink accent", key="pick_girl", use_container_width=True):
+                st.session_state.pf_gender = "girl"
+                st.rerun()
+            allergy = st.text_area("Allergy note (optional)", placeholder="e.g. Egg allergy, per the doctor", height=90, key="pf_allergy")
+            snote("info", "Written note only, the app does not detect allergies.")
+            k1, k2 = st.columns([1, 2.6])
+            if k1.button("Back", key="pf_back", use_container_width=True):
+                if adding:
+                    st.session_state.adding_child = False
+                    st.session_state.stage = "app"
+                else:
+                    st.session_state.clear()
+                st.rerun()
+            if k2.button("Continue", type="primary", use_container_width=True, key="pf_go"):
+                if not name.strip():
+                    set_errs({"pf_name": "Please fill in the child's name."})
+                else:
+                    st.session_state.pop("errs", None)
+                    st.session_state.draft_child = {"id": secrets.token_hex(4), "name": name.strip(), "age": int(age), "unit": unit,
+                                                    "gender": gender, "allergy_note": allergy.strip(), "source": None}
+                    st.session_state.stage = "camera"
+                    st.rerun()
+
+
+def screen_camera() -> None:
+    d = st.session_state.draft_child
+    p = palette(d["gender"])
+    src = st.session_state.setdefault("cam_src", "webcam")
+    inject_css(p, shell=False, src=src)
+    _, mid, _ = st.columns([1, 1.5, 1])
+    with mid:
+        setup_brand()
+        with st.container(key="setup_camera"):
+            st.markdown(steps_html(3, p["acc"]) + '<div class="setup-h">Connect camera</div><div class="setup-s">Pick where the picture comes from, then test it.</div>', unsafe_allow_html=True)
+            for key, label in (("webcam", "**Laptop webcam**  \nUses this laptop's camera"),
+                               ("phone", "**Phone as camera**  \nUse a phone on the same Wi-Fi"),
+                               ("file", "**Video file**  \nUse a recorded clip")):
+                if st.button(label, key=f"src_{key}", use_container_width=True):
+                    st.session_state.cam_src = key
+                    st.rerun()
+                if key == "webcam" and src == "webcam":
+                    snote("shield-check", "Your browser will ask to allow the camera. Choose Allow.")
+            st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:10px 0 6px">Test preview</div>', unsafe_allow_html=True)
+            ok, up = True, None
+            if src == "webcam":
+                st.camera_input("Camera test", label_visibility="collapsed")
+                st.caption("Optional in stage 1: take a test picture, or just continue.")
+            elif src == "phone":
+                st.markdown(f'<div class="prevbox"><div>{icon("smartphone", 26, "#A99C8C", 1.5)}<div style="margin-top:8px">Phone camera is optional and not tested in stage 1. '
+                            'Browsers only allow phone cameras over HTTPS.</div></div></div>', unsafe_allow_html=True)
+            else:
+                up = st.file_uploader("Video file", type=VIDEO_TYPES, label_visibility="collapsed")
+                sample = ROOT / "sample" / "test_clip.mp4"
+                if up:
+                    st.video(up.getvalue())
+                elif sample.exists():
+                    st.video(str(sample))
+                    st.caption("Generated test clip. Use a public or test video, not private footage.")
+            k1, k2 = st.columns([1, 2.6])
+            if k1.button("Back", key="cam_back", use_container_width=True):
+                st.session_state.stage = "profile"
+                st.rerun()
+            if k2.button("Continue", type="primary", use_container_width=True, key="cam_go"):
+                u = user()
+                d["source"] = src
+                u["children"].append(d)
+                save_user(u)
+                st.session_state.child_idx = len(u["children"]) - 1
+                for k in ("draft_child", "pf_gender", "pf_name", "pf_age", "pf_allergy", "cam_src"):
+                    st.session_state.pop(k, None)
+                st.session_state.adding_child = False
+                if src == "file" and up:
+                    save_upload(d["id"], up.name, up.getvalue())
+                st.session_state.page = "live"
+                st.session_state.stage = "app"
+                st.rerun()
+
+
+# ---------------------------------------------------------------- main app
+DEMO_UPLOADS = [
+    ("crib_friday_night.mp4", "28 Nov 2026 · 22:40 · 00:28 · 24 MB · 4 events", "analysed", "cry"),
+    ("crib_saturday_morning.mp4", "28 Nov 2026 · 06:15 · 00:19 · 16 MB · 2 events", "analysed", "warn"),
+    ("crib_thursday.mp4", "27 Nov 2026 · 23:05 · 00:31 · 27 MB · 3 events", "analysed", "cry"),
+    ("nap_afternoon.mp4", "27 Nov 2026 · 14:20 · 01:04 · 58 MB · analysing, 64%", "analysing", "calm"),
+    ("test_clip_living_room.mov", "25 Nov 2026 · 18:02 · 00:12 · 9 MB · not analysed yet", "waiting", "calm"),
+]
+DEMO_DAYS = [("FRI", "27 Nov", "2 clips · 4 events", "crib_friday_night.mp4 + 1 more · 00:47 of video", ["cry", "warn", "warn", "warn"], [("2 cry", "cry"), ("2 movement", "warn")]),
+             ("THU", "26 Nov", "1 clip · 3 events", "crib_thursday.mp4 · 00:31 of video", ["cry", "warn", "warn"], [("1 cry", "cry"), ("2 movement", "warn")]),
+             ("WED", "25 Nov", "3 clips · 7 events", "crib_wednesday_a.mp4 + 2 more · 01:12 of video", ["warn", "cry", "warn", "warn"], [("2 cry", "cry"), ("5 movement", "warn")]),
+             ("TUE", "24 Nov", "1 clip · 2 events", "crib_tuesday.mp4 · 00:22 of video", ["warn", "warn"], [("2 movement", "warn")])]
+DEMO_EVENTS = [("03:10", "Cry", "0:42 · confidence 0.91 · crib_friday_night.mp4", "cry", ""),
+               ("04:20", "Stood up", "0:11 · confidence 0.78 · crib_friday_night.mp4", "warn", "corrected"),
+               ("05:02", "Near the edge", "0:08 · confidence 0.66 · crib_friday_night.mp4", "warn", ""),
+               ("06:40", "Left the crib", "0:15 · confidence 0.83 · crib_friday_night.mp4", "warn", "")]
+
+
+def demo_badge() -> str:
+    return '<span class="demo-badge">Demo data</span>' if demo_on() else ""
+
+
+@st.dialog("Add child")
+def add_child_dialog() -> None:
+    step = st.session_state.get("ac_step", 1)
+    g = st.session_state.setdefault("ac_gender", "boy")
+    acc = palette(g)["acc"]
+    bars = "".join(f'<i style="background:{acc if i < step else "#E1E5EB"}"></i>' for i in range(2))
+    st.markdown(f'<div class="steps">{bars}</div><div class="stepl">Step {step} of 2</div>', unsafe_allow_html=True)
+    if step == 1:
+        st.markdown('<div class="setup-h">Child profile</div><div class="setup-s">Tell the app about your child.</div>', unsafe_allow_html=True)
+        name = st.text_input("Child's name", placeholder="e.g. Omar", key="ac_name")
+        fld_err("ac_name", name)
+        c1, c2 = st.columns([1, 1.6])
+        age = c1.number_input("Age", min_value=0, max_value=60, value=8, step=1, key="ac_age")
+        with c2:
+            st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+            unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
+        st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
+        b1, b2 = st.columns(2)
+        if b1.button(("✓ " if g == "boy" else "") + "Boy · Navy accent", key="ac_boy", use_container_width=True, type="primary" if g == "boy" else "secondary"):
+            st.session_state.ac_gender = "boy"; st.rerun(scope="fragment")
+        if b2.button(("✓ " if g == "girl" else "") + "Girl · Soft pink accent", key="ac_girl", use_container_width=True, type="primary" if g == "girl" else "secondary"):
+            st.session_state.ac_gender = "girl"; st.rerun(scope="fragment")
+        allergy = st.text_area("Allergy note (optional)", placeholder="e.g. Egg allergy, per the doctor", height=80, key="ac_allergy")
+        snote("info", "Written note only, the app does not detect allergies.")
+        k1, k2 = st.columns([1, 2.6])
+        if k1.button("Cancel", key="ac_cancel", use_container_width=True):
+            st.session_state.pop("errs", None); st.rerun()
+        if k2.button("Continue", type="primary", use_container_width=True, key="ac_go"):
+            if not name.strip():
+                st.session_state["errs"] = {"ac_name": "Please fill in the child's name."}
+                st.rerun(scope="fragment")
+            st.session_state.pop("errs", None)
+            st.session_state.ac_draft = {"id": secrets.token_hex(4), "name": name.strip(), "age": int(age), "unit": unit,
+                                         "gender": g, "allergy_note": allergy.strip(), "source": None}
+            st.session_state.ac_step = 2
+            st.rerun(scope="fragment")
+    else:
+        d = st.session_state.ac_draft
+        src = st.session_state.setdefault("ac_src", "webcam")
+        st.markdown('<div class="setup-h">Connect camera</div><div class="setup-s">Pick where the picture comes from, then test it.</div>', unsafe_allow_html=True)
+        for key, label in (("webcam", "Laptop webcam · uses this laptop's camera"), ("phone", "Phone as camera · same Wi-Fi"), ("file", "Video file · use a recorded clip")):
+            if st.button(("✓ " if src == key else "") + label, key=f"ac_src_{key}", use_container_width=True, type="primary" if src == key else "secondary"):
+                st.session_state.ac_src = key; st.rerun(scope="fragment")
+        ok, up = True, None
+        if src == "webcam":
+            snote("shield-check", "Your browser will ask to allow the camera. Choose Allow.")
+            ok = st.camera_input("Camera test", label_visibility="collapsed", key="ac_cam") is not None
+            if not ok:
+                st.caption("Take a test picture to continue.")
+        elif src == "phone":
+            st.markdown(f'<div class="prevbox"><div>{icon("smartphone", 26, "#A99C8C", 1.5)}<div style="margin-top:8px">Phone camera is optional and not tested in stage 1.</div></div></div>', unsafe_allow_html=True)
+        else:
+            up = st.file_uploader("Video file", type=VIDEO_TYPES, label_visibility="collapsed", key="ac_file")
+            sample = ROOT / "sample" / "test_clip.mp4"
+            if up:
+                st.video(up.getvalue())
+            elif sample.exists():
+                st.video(str(sample))
+                st.caption("Generated test clip. Use a public or test video, not private footage.")
+        k1, k2 = st.columns([1, 2.6])
+        if k1.button("Back", key="ac_back", use_container_width=True):
+            st.session_state.ac_step = 1; st.rerun(scope="fragment")
+        if k2.button("Add child", type="primary", use_container_width=True, key="ac_done", disabled=not ok):
+            u = user()
+            d["source"] = src
+            u["children"].append(d)
+            save_user(u)
+            st.session_state.child_idx = len(u["children"]) - 1
+            if src == "file" and up:
+                save_upload(d["id"], up.name, up.getvalue())
+            for k in ("ac_draft", "ac_step", "ac_gender", "ac_src", "ac_name", "ac_age", "ac_allergy"):
+                st.session_state.pop(k, None)
+            st.session_state.page = "live"
+            st.rerun()
+
+
+def sidebar(u: dict, child: dict, page: str) -> None:
+    ch = u["children"]
+    idx = st.session_state.get("child_idx", 0)
+    pc = palette(child["gender"])
+    with st.sidebar:
+        st.markdown(f'<div class="sb-logo"><img src="data:image/png;base64,{logo_b64()}"><div><div class="nm">Smart Baby Monitor</div><div class="nv">Student prototype</div></div></div>', unsafe_allow_html=True)
+        with st.container(key="kidwrap"):
+            st.markdown(f'<div class="kid"><span class="dotc" style="background:{pc["tint"]}">{icon("baby", 18, pc["acc"])}</span>'
+                        f'<div><div class="t1">{child["name"]}</div><div class="t2">{child["gender"].title()} · Child {idx + 1} of {len(ch)}</div></div>'
+                        f'<span class="chev">{icon("chevrons-up-down", 16, "#6B7585")}</span></div>', unsafe_allow_html=True)
+            with st.popover(" ", use_container_width=True):
+                for i, c in enumerate(ch):
+                    g = "g" if c["gender"] == "girl" else "b"
+                    sel = "sel" if i == idx else "opt"
+                    if st.button(f"**{c['name']}**  \n{c['gender'].title()}", key=f"kid{sel}_{g}_{i}", use_container_width=True):
+                        st.session_state.child_idx = i
+                        st.rerun()
+                if st.button("Add child", key="kidadd_x", use_container_width=True):
+                    for k in ("ac_draft", "ac_gender", "ac_src", "ac_name", "ac_age", "ac_allergy", "errs"):
+                        st.session_state.pop(k, None)
+                    st.session_state.ac_step = 1
+                    import streamlit.components.v1 as _c2
+                    _c2.html("<script>const d=parent.document;d.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));d.body.click();d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:27,bubbles:true}));</script>", height=0)
+                    add_child_dialog()
+        for key, label, _ in NAV:
+            if st.button(label, key=f"nav_{key}", use_container_width=True):
+                go(key)
+        st.markdown('<div style="height:54vh"></div>', unsafe_allow_html=True)
+        st.markdown('<div class="sb-foot"><div class="sb-status"><i style="background:#D64545"></i><span>Monitoring stopped</span></div></div>', unsafe_allow_html=True)
+        if st.button("Settings", key="nav_settings", use_container_width=True):
+            go("settings")
+
+
+def page_live(child: dict) -> None:
+    k = st.columns(4)
+    cards = [("Cries today", "0", "No crying recorded"), ("Last event", "— <small>none yet</small>", "Live and recorded"),
+             ("Monitoring", "Stopped", "Camera and microphone off"), ("Events in 24 h", "0", "Nothing to review")]
+    for col, (lab, val, n) in zip(k, cards):
+        col.markdown(f'<div class="card kpi"><div class="lab">{lab}</div><div class="val">{val}</div><div class="note">{n}</div></div>', unsafe_allow_html=True)
+    st.markdown("<div style=\"height:2px\"></div>", unsafe_allow_html=True)
+    left, right = st.columns([1.62, 1])
+    with left:
+        with st.container(key="card_cam"):
+            st.markdown('<div class="sect">Camera <span class="m">crib camera</span></div>', unsafe_allow_html=True)
+            src = child.get("source")
+            if src == "webcam":
+                st.camera_input("Webcam", label_visibility="collapsed")
+                st.caption("Stage 1 webcam gives still pictures. Continuous live video comes with the monitoring stage.")
+            elif src == "file" and list_uploads(child["id"]):
+                st.video(str(list_uploads(child["id"])[0]["path"]))
+            else:
+                st.markdown(f'<div class="camph"><div>{icon("video", 26, "#A99C8C", 1.5)}<div style="font-size:13.5px;font-weight:600;margin-top:10px">Camera preview appears here</div>'
+                            '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Start monitoring, or analyse a recorded clip instead</div></div></div>', unsafe_allow_html=True)
+    with right:
+        with st.container(key="card_mon"):
+            pc = palette(child["gender"])
+            st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
+                        '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
+            b1, b2 = st.columns(2)
+            if b1.button("Start monitoring", type="primary", use_container_width=True, key="start_mon"):
+                st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
+            if b2.button("Upload a clip", use_container_width=True, key="live_upload"):
+                go("uploads")
+            st.markdown('<div style="border-top:1px solid #EDEFF3;margin:60px -18px 0;padding:14px 18px;font-size:12px;color:#5C6675">Placeholder: monitoring is not built yet.</div>', unsafe_allow_html=True)
+    with st.container(key="card_events"):
+        st.markdown('<div class="sect">Last events <span class="m">newest first</span></div>'
+                    '<div class="empty" style="padding:22px 20px"><div class="sm">No events yet. When the baby cries or moves in a risky way, the event shows up here with its time and a snapshot.</div></div>', unsafe_allow_html=True)
+
+
+def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True) -> str:
+    chip = {"analysed": "calm", "analysing": "neutral", "waiting": "neutral", "stored": "neutral"}[status]
+    lock = f'<span class="lockchip">{icon("lock", 11, "#7A8496", 2)}{"read-only" if intact else "check file"}</span>'
+    return (f'<div class="uprow"><div class="thumb">{thumb_svg(kind)}</div><div style="flex:1;min-width:0"><div class="nm">{name}</div><div class="mt">{meta}</div></div>'
+            f'<span class="chip {chip}">{status}</span>{lock}<span style="font-size:13px;font-weight:650;color:#3C4655;margin-left:14px">Ask</span></div>')
+
+
+def page_uploads(child: dict) -> None:
+    uh = st.columns([8, 1.4, 1.25])
+    uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub">Every clip exactly as it was uploaded. The files are never edited or deleted; only the events read from them can change.</div>', unsafe_allow_html=True)
+    if uh[1].button("Choose folder", key="hd_folder", use_container_width=True):
+        st.toast("Choosing a watched folder comes later. For now use Add clips.")
+    if uh[2].button("Add clips", key="hd_add", type="primary", use_container_width=True):
+        add_clip_dialog(child)
+    left, right = st.columns([1.75, 1])
+    ups = list_uploads(child["id"])
+    with left:
+        with st.container(key="card_uplist"):
+            n = len(DEMO_UPLOADS) if demo_on() else len(ups)
+            st.markdown(f'<div class="sect">Uploaded videos <span class="m">{n} files</span></div>', unsafe_allow_html=True)
+            rows = ""
+            if demo_on():
+                rows = "".join(uprow(*r) for r in DEMO_UPLOADS)
+            else:
+                for u in ups:
+                    intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
+                    rows += uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact)
+            if rows:
+                st.markdown(f'<div style="margin:10px -18px 0">{rows}</div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="empty"><div class="sm">Nothing here yet. Use Add clips above to add a public or test clip.</div></div>', unsafe_allow_html=True)
+            st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing (stage 2) adds events; it never changes the file.</div>', unsafe_allow_html=True)
+    with right:
+        if demo_on():
+            with st.container(key="card_updemo"):
+                st.markdown(f'<div style="margin:-4px -18px 10px;height:130px;background:#EFE9E1;border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center">{icon("play", 26, "#8A8274", 1.8)}</div>'
+                            '<div style="font-size:14px;font-weight:650">crib_friday_night.mp4 <span class="lockchip" style="float:right">original</span></div>'
+                            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:12px;color:#5C6675;margin:10px 0">'
+                            '<div>Size <b style="color:#12161F">24 MB</b></div><div>Length <b style="color:#12161F">00:28</b></div><div>Frame <b style="color:#12161F">1280 × 720</b></div><div>Uploaded <b style="color:#12161F">28 Nov, 22:41</b></div></div>'
+                            f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 13, "#2C7A52", 2.4)} Unchanged since upload</div>'
+                            '<div style="font-size:12.5px;font-weight:650;margin-top:12px">4 events read from this clip</div>'
+                            '<div style="font-size:11.5px;color:#7A8496;margin-top:4px">00:06 Cry · 00:11 Stood up · 00:17 Cry · 00:21 Near the edge</div>'
+                            '<div style="font-size:11.5px;color:#7A8496;margin:4px 0 18px">Demo data. The events are editable. The file is not.</div>', unsafe_allow_html=True)
+        if ups and not demo_on():
+            with st.container(key="card_uplay"):
+                names = [u["name"] for u in ups]
+                pick = st.selectbox("Play", names, label_visibility="collapsed")
+                u = ups[names.index(pick)]
+                st.video(str(u["path"]))
+                intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
+                st.markdown(f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 14, "#2C7A52", 2.4)} {"Unchanged since upload" if intact else "File changed since upload"}</div>', unsafe_allow_html=True)
+    note_card("upnote", "Nothing is uploaded anywhere: the file stays in this app's data folder on this laptop. Originals are saved read-only and checked against a fingerprint (sha256).")
+
+
+def add_clip_ui(child: dict, key: str) -> None:
+    rf = st.file_uploader("Drop a clip here, or click to choose", type=VIDEO_TYPES, accept_multiple_files=True, key=key + "_up")
+    if rf and st.button("Save to Uploads", type="primary", use_container_width=True, key=key + "_save"):
+        for f in rf:
+            save_upload(child["id"], f.name, f.getvalue())
+        st.toast(f"Saved {len(rf)} clip(s) to Uploads. Originals are read-only.")
+        st.rerun()
+
+
+@st.dialog("Add a clip")
+def add_clip_dialog(child: dict) -> None:
+    st.caption("Clips are copied into this app's local data folder. Nothing leaves the laptop.")
+    add_clip_ui(child, "dlg")
+
+
+def day_list(ups: list) -> list:
+    if demo_on():
+        return [("demo", d) for d in DEMO_DAYS]
+    days: dict[str, list] = {}
+    for u in ups:
+        days.setdefault(u["uploaded"][:10], []).append(u)
+    return [("real", (k, v)) for k, v in sorted(days.items(), reverse=True)]
+
+
+def day_nav(n: int, title: str, sub: str) -> None:
+    i = st.session_state.get("rec_idx", 0)
+    c = st.columns([1.5, 5.2, 0.55, 0.55, 1.1, 1.25])
+    if c[0].button("‹ All recordings", key="rec_back", use_container_width=True):
+        st.session_state.rec_day = None; st.rerun()
+    c[1].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
+    if c[2].button("‹", key="dn_prev", disabled=i >= n - 1, use_container_width=True, help="Previous (older) day"):
+        st.session_state.rec_idx = i + 1; st.rerun()
+    if c[3].button("›", key="dn_next", disabled=i <= 0, use_container_width=True, help="Next (newer) day"):
+        st.session_state.rec_idx = i - 1; st.rerun()
+    if c[4].button("Today", key="dn_today", use_container_width=True):
+        st.session_state.rec_idx = 0; st.rerun()
+    if c[5].button("Add a clip", key="dn_add", type="primary", use_container_width=True):
+        add_clip_dialog(child_g)
+
+
+def page_recorded(child: dict) -> None:
+    global child_g
+    child_g = child
+    ups = list_uploads(child["id"])
+    day = st.session_state.get("rec_day")
+    dl = day_list(ups)
+    if day and dl:
+        i = min(st.session_state.get("rec_idx", 0), len(dl) - 1)
+        kind, d = dl[i]
+        if kind == "demo":
+            dow, dd, h, meta, thumbs, chips = d
+            title = f"{dow} {dd}"
+        else:
+            dt = datetime.fromisoformat(d[0]); title = f"{dt:%a} {dt.day} {dt:%b %Y}"
+        day_nav(len(dl), title + demo_badge(), f"{i+1} of {len(dl)} days. Recorded events never mix with Live.")
+        left, right = st.columns([1.75, 1])
+        with left:
+            with st.container(key="card_tl"):
+                if kind == "demo" and i == 0:
+                    rows = ""
+                    for t, nm, meta2, k2, tag in DEMO_EVENTS:
+                        tg = ' <span class="chip corr">corrected</span>' if tag else ""
+                        rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{t}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
+                                 f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div><span style="font-size:13px;font-weight:650;color:#3C4655">Edit</span></div>')
+                    st.markdown(f'<div class="sect">Timeline <span class="m">4 events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                else:
+                    msg = "Demo data only has event details for the newest day." if kind == "demo" else "No events yet. Event detection comes in stage 2."
+                    st.markdown(f'<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">{msg}</div></div>', unsafe_allow_html=True)
+            if kind == "demo" and i == 0:
+                with st.container(key="card_hours"):
+                    hrs = [0.1,0.1,0.1,0.2,0.2,0.8,0.5,0.3,0.55,0.12,0.1,0.1,0.12,0.15,0.12,0.18,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]
+                    col = {5:"#D64545",6:"#E69A2E",7:"#E69A2E",8:"#E69A2E"}
+                    bars = "".join(f'<div style="flex:1;height:{int(h*70)}px;background:{col.get(j,"#E5E8EE")};border-radius:3px"></div>' for j, h in enumerate(hrs))
+                    st.markdown('<div class="sect">When it happened <span class="m">per hour, this day · demo data</span></div>'
+                                f'<div style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:12px">{bars}</div>'
+                                '<div style="display:flex;justify-content:space-between;font-size:11px;color:#8A93A3;margin-top:6px"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>', unsafe_allow_html=True)
+        with right:
+            with st.container(key="card_clips"):
+                if kind == "demo" and i == 0:
+                    body = uprow("crib_friday_night.mp4", "00:28 · 22:40 · 4 events", "analysed", "cry") + uprow("crib_saturday_morning.mp4", "00:19 · 06:15 · 2 events", "analysed", "warn")
+                elif kind == "real":
+                    body = "".join(uprow(u["name"], f'{u["size"]//1024} KB', "saved") for u in d[1])
+                else:
+                    body = '<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>'
+                st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
+        return
+    hc = st.columns([8, 1.25, 1.25])
+    hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub">Everything saved so far, newest day first. Open a day to see its timeline.</div>', unsafe_allow_html=True)
+    if hc[1].button("Today", key="hd_today", use_container_width=True):
+        if dl:
+            st.session_state.rec_idx = 0; st.session_state.rec_day = True; st.rerun()
+        else:
+            st.toast("No days yet. Add a clip first.")
+    if hc[2].button("Add a clip", key="hd_addclip", type="primary", use_container_width=True):
+        add_clip_dialog(child)
+    left, right = st.columns([1.9, 1])
+    with left:
+        with st.container(key="card_days"):
+            if demo_on():
+                st.markdown(f'<div class="sect">Days <span class="m">{len(DEMO_DAYS)} days · 7 clips</span></div>', unsafe_allow_html=True)
+                for i, (dow, dd, h, meta, thumbs, chips) in enumerate(DEMO_DAYS):
+                    c1, c2 = st.columns([9, 1.2])
+                    th = "".join(f'<div class="thumb">{thumb_svg(k)}</div>' for k in thumbs)
+                    ch = "".join(f'<span class="chip {k}">{t}</span>' for t, k in chips)
+                    c1.markdown(f'<div class="dayrow"><div class="dt"><div class="dow">{dow}</div><div class="dd">{dd}</div></div><div class="strip">{th}</div>'
+                                f'<div class="info"><div class="nm">{h}</div><div class="meta">{meta}</div></div><div style="display:flex;gap:6px">{ch}</div></div>', unsafe_allow_html=True)
+                    if c2.button("Open ›", key=f"open_{i}", type="tertiary"):
+                        st.session_state.rec_idx = i; st.session_state.rec_day = True
+                        st.rerun()
+            else:
+                days: dict[str, list] = {}
+                for u in ups:
+                    days.setdefault(u["uploaded"][:10], []).append(u)
+                st.markdown(f'<div class="sect">Days <span class="m">{len(days)} days · {len(ups)} clips</span></div>', unsafe_allow_html=True)
+                if not days:
+                    st.markdown('<div class="empty"><div class="sm">No clips yet. Add one in Uploads.</div></div>', unsafe_allow_html=True)
+                for dstr, items in sorted(days.items(), reverse=True):
+                    dt = datetime.fromisoformat(dstr)
+                    th = "".join(f'<div class="thumb">{thumb_svg("calm")}</div>' for _ in items[:4])
+                    r1, r2 = st.columns([9, 1.2])
+                    r1.markdown(f'<div class="dayrow"><div class="dt"><div class="dow">{dt:%a}</div><div class="dd">{dt.day} {dt:%b}</div></div><div class="strip">{th}</div>'
+                                f'<div class="info"><div class="nm">{len(items)} clip{"s" if len(items) != 1 else ""} · 0 events</div><div class="meta">{items[0]["name"]}</div></div></div>', unsafe_allow_html=True)
+                    if r2.button("Open ›", key=f"ropen_{dstr}", type="tertiary"):
+                        st.session_state.rec_idx = [x[1][0] for x in dl].index(dstr); st.session_state.rec_day = True
+                        st.rerun()
+    with right:
+        with st.container(key="card_recinfo"):
+            st.markdown('<div class="sect">Saved on this laptop</div>'
+                        f'<div style="font-size:15px;font-weight:650;margin:8px 0">{len(ups)} clip{"s" if len(ups) != 1 else ""}</div>'
+                        '<div style="font-size:12px;color:#7A8496;line-height:1.5">Nothing leaves the laptop. Clips stay in this app\'s data folder.</div>', unsafe_allow_html=True)
+    note_card("recnote", "Live events are not in this list. They appear on the Live tab while monitoring runs, and stop when it stops. In stage 1 there is no monitoring, so no events are listed here.")
+
+
+def page_ask(child: dict) -> None:
+    st.markdown(f'<div style="display:flex;justify-content:space-between;align-items:center"><div class="hsub" style="color:#9AA4B4;margin:0">Ask about what was recorded, or attach a file and ask about that.</div>'
+                '<div style="display:inline-flex;background:#EEF0F4;border-radius:10px;padding:3px"><span style="font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)">All</span>'
+                '<span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Live</span><span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Recorded</span></div></div>', unsafe_allow_html=True)
+    pc = palette(child["gender"])
+    st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
+    if demo_on():
+        chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
+                        for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
+        st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
+                    '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
+                    f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
+                    '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
+    for m in st.session_state.get("ask_log", []):
+        st.markdown(f'<div style="display:flex;justify-content:flex-end;margin:10px 0"><div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{m}</div></div>'
+                    '<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
+    q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True, file_type=VIDEO_TYPES + ["jpg", "jpeg", "png"])
+    if q is not None and hasattr(q, "files"):
+        for f in q.files:
+            save_upload(child["id"], f.name, f.getvalue())
+        q = q.text or None
+    if q:
+        import html as _h
+        st.session_state.setdefault("ask_log", []).append(_h.escape(q))
+        st.rerun()
+    st.markdown('<div style="font-size:12px;color:#9AA4B4;text-align:center;margin-top:6px">Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>', unsafe_allow_html=True)
+
+
+def page_settings(u: dict, child: dict) -> None:
+    page_head("Settings", "Prototype options.")
+    with st.container(key="card_set"):
+        st.toggle("Show demo data (clearly labelled, for comparing screens)", value=bool(st.session_state.get("demo_p")), key="demo_w", on_change=lambda: st.session_state.__setitem__("demo_p", st.session_state.get("demo_w")))
+        st.markdown('<div style="font-size:12px;color:#7A8496;margin:4px 0 14px">Demo data is made up. No detection runs in stage 1.</div>', unsafe_allow_html=True)
+        st.markdown(f'<div style="font-size:13px;color:#3C4655;margin-bottom:12px">Signed in as <b>{u["name"]}</b> ({st.session_state.email})</div>', unsafe_allow_html=True)
+        if st.button("Sign out", key="signout"):
+            st.session_state.clear()
+            st.rerun()
+    st.markdown('<div class="disc" style="text-align:left">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
+
+
+def screen_app() -> None:
+    u = user()
+    child = current_child()
+    page = st.session_state.get("page", "live")
+    inject_css(palette(child["gender"]), page=page)
+    sidebar(u, child, page)
+    _pk = (page, st.session_state.get("rec_day"))
+    if st.session_state.get("_lastpage") != _pk:
+        st.session_state["_lastpage"] = _pk
+        import streamlit.components.v1 as _c
+        _c.html("<script>const m=parent.document.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);</script>", height=0)
+    topbar({"live": "Live", "recorded": "Recorded", "uploads": "Uploads", "ask": "Ask", "settings": "Settings"}[page])
+    {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
+
+
+# ---------------------------------------------------------------- router
+st.session_state.setdefault("stage", "auth")
+if not st.session_state.get("email"):
+    st.session_state.stage = "auth"
+if st.session_state.stage != "app":
+    st.session_state["_lastpage"] = None
+{"auth": screen_auth, "profile": screen_profile, "camera": screen_camera, "app": screen_app}[st.session_state.stage]()
