@@ -31,9 +31,20 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button'
            '{min-height:37px!important;height:37px!important;padding:0!important;font-size:15px!important;line-height:1}'
            '[class*="st-key-dn_prev"] button:disabled,[class*="st-key-dn_next"] button:disabled'
-           '{opacity:1!important;background:#F4F6F9!important;border-color:#E9EDF3!important;color:#C2C9D4!important}'
+           '{opacity:1!important;background:#EDF0F4!important;border-color:#DFE4EB!important;color:#98A2B3!important}'
            '[class*="st-key-dn_prev"] button:disabled p,[class*="st-key-dn_next"] button:disabled p'
-           '{color:#C2C9D4!important}'
+           '{color:#98A2B3!important}'
+           # suggestion chips: each sized to its own full text, wrapping from the left
+           '[class*="st-key-ask_sug"] [data-testid="stHorizontalBlock"]'
+           '{flex-direction:row!important;flex-wrap:wrap!important;gap:8px!important;justify-content:flex-start!important}'
+           '@media (max-width:640px){[class*="st-key-ask_sug"] [data-testid="stHorizontalBlock"]'
+           '{flex-direction:row!important;flex-wrap:wrap!important}'
+           '[class*="st-key-ask_sug"] [data-testid="stColumn"]{width:auto!important;flex:0 0 auto!important}}'
+           '[class*="st-key-ask_sug"] [data-testid="stColumn"]'
+           '{flex:0 0 auto!important;width:auto!important;min-width:0!important}'
+           '[class*="st-key-ask_sug"] button{white-space:nowrap!important}'
+           # clip names stay on one line like every other row, instead of wrapping mid-name
+           '.uprow .nm,.tlrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
            # the Uploaded tab in the Attach dialog carries the app's primary colour
            '[data-baseweb="tab-list"] [data-baseweb="tab"]:nth-child(4) p'
            '{color:#3C5A78!important;font-weight:700!important}'
@@ -1424,6 +1435,9 @@ def page_recorded(child: dict) -> None:
     note_card("recnote", "Live events are not in this list. They appear on the Live tab while monitoring runs, and stop when it stops. Detection can make mistakes.")
 
 
+ASK_W = [1, 3, 1]  # every Ask element lives in this column: same left and right edge as the text box
+
+
 def page_ask(child: dict) -> None:
     import html as _h
     u = user()
@@ -1530,8 +1544,7 @@ def page_ask(child: dict) -> None:
             if st.session_state.get("ask_del") is not None:
                 st.caption("Press ✓ to confirm delete, or pick another chat to cancel.")
 
-    hc1, hc3 = st.columns([6.4, 3.6])
-    with hc3:
+    with st.columns(ASK_W)[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="ask_tools"):
             if st.button("Attach a clip", key="ask_attach_btn", icon=":material/attach_file:"):
                 st.session_state.ask_attach_open = True
@@ -1588,42 +1601,45 @@ def page_ask(child: dict) -> None:
     q = None
     if not msgs:
         st.markdown('<div style="height:6vh"></div>', unsafe_allow_html=True)
-        with st.columns([1, 1.8, 1])[1]:
+        with st.columns(ASK_W)[1]:
             st.markdown(f'<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 16px">'
                         f'<img src="data:image/png;base64,{cat_listen_b64()}" style="height:100px;width:auto">'
                         f'<div style="font-size:27px;font-weight:750;color:#22304A">Hello, {first}</div>'
                         f'<div style="font-size:14px;color:#7A8496;text-align:center">Ask about what was recorded, or attach a file and ask about that.</div></div>', unsafe_allow_html=True)
             attach_chip()
             q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
-            sugc = st.columns([16, 22, 23], gap="small")
-            for si, (col, s) in enumerate(zip(sugc, ("When did he cry?", "What happened at 2:30?", "Was there any movement?"))):
-                with col:
-                    if st.button(s, key=f"chip_{si}", use_container_width=True):
-                        submit(s, None)
+            with st.container(key="ask_sug"):
+                sugc = st.columns([16, 22, 23], gap="small")
+                for si, (col, s) in enumerate(zip(sugc, ("When did he cry?", "What happened at 2:30?", "Was there any movement?"))):
+                    with col:
+                        if st.button(s, key=f"chip_{si}", use_container_width=True):
+                            submit(s, None)
             st.markdown(helper, unsafe_allow_html=True)
     else:
-        st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
-        if demo_on():
-            chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
-                            for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
-            st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
-                        '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
-                        f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
-                        '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
-        for mi, m in enumerate(msgs):
-            render_msg(m, mi)
-        play = st.session_state.get("ask_play")
-        if play:
-            pth = child_dir(child["id"]) / play["file"]
-            if pth.exists():
-                st.video(str(pth), start_time=int(play["start"]))
-            if st.button("Close player", key="ask_play_close"):
-                st.session_state.ask_play = None
-                st.rerun()
+        with st.columns(ASK_W)[1]:
+            st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
+            if demo_on():
+                chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
+                                for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
+                st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
+                            '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
+                            f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
+                            '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
+            for mi, m in enumerate(msgs):
+                render_msg(m, mi)
+            play = st.session_state.get("ask_play")
+            if play:
+                pth = child_dir(child["id"]) / play["file"]
+                if pth.exists():
+                    st.video(str(pth), start_time=int(play["start"]))
+                if st.button("Close player", key="ask_play_close"):
+                    st.session_state.ask_play = None
+                    st.rerun()
         with st.bottom:
-            attach_chip()
-            q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
-            st.markdown(helper, unsafe_allow_html=True)
+            with st.columns(ASK_W)[1]:
+                attach_chip()
+                q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
+                st.markdown(helper, unsafe_allow_html=True)
 
     files = None
     if q is not None and hasattr(q, "files"):
