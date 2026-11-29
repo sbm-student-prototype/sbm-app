@@ -216,7 +216,8 @@ html,body,.stApp{background:#14171C;color:#E4E8EF}
 .iconpill,.avatar{background:#232A36;border-color:#3A4454;color:#C7CFDA}
 .members .av{border-color:#1B2029}
 .addp{background:#232A36;border-color:#3A4454;color:#9AA6B5}
-[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput]{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
+[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput],[data-testid=stSelectbox] [data-baseweb=select]>div{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
+[data-testid=stTextInput] input:-webkit-autofill{-webkit-text-fill-color:#E4E8EF;caret-color:#E4E8EF;transition:background-color 999999s ease-in-out 0s}
 [data-testid=stChatInput] textarea{color:#E4E8EF}
 [data-testid=stBaseButton-secondary]{background:#232A36;border-color:#3A4454;color:#C7CFDA}
 [data-testid=stPopoverBody]{background:#1B2029;border-color:#2B3340}
@@ -362,7 +363,12 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-baseweb=input],[data-baseweb=textarea]{{border:1px solid #E2E8F0!important}}
 [data-testid=stTextInput] [data-baseweb=base-input],[data-testid=stNumberInput] [data-baseweb=base-input],[data-testid=stTextArea] [data-baseweb=textarea]{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important}}
 [data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important}}
-[data-testid=stTextInput] label p,[data-testid=stNumberInput] label p,[data-testid=stTextArea] label p{{font-size:12.5px;font-weight:650;color:#3C4655}}
+[data-testid=stTextInput] label p,[data-testid=stNumberInput] label p,[data-testid=stTextArea] label p,[data-testid=stSelectbox] label p{{font-size:12.5px;font-weight:650;color:#3C4655}}
+[data-testid=stTextInput] input:-webkit-autofill,[data-testid=stTextInput] input:-webkit-autofill:hover,[data-testid=stTextInput] input:-webkit-autofill:focus{{caret-color:#12161F;-webkit-text-fill-color:#12161F;transition:background-color 999999s ease-in-out 0s}}
+[data-baseweb=base-input]:focus-within{{border-color:#E2E8F0!important;box-shadow:0 0 0 1px #E2E8F0!important}}
+[data-testid=stSelectbox] [data-baseweb=select]>div{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important;min-height:46px;font-size:14px}}
+[data-testid=stSelectbox] [data-baseweb=select]>div:focus-within,[data-testid=stSelectbox] [data-baseweb=select]>div:hover{{border-color:#E2E8F0!important;box-shadow:none!important}}
+.st-key-setup_auth [data-testid=stBaseButton-primary]{{margin-top:10px}}
 [data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
 [class*="st-key-pick_"] button,[class*="st-key-src_"] button{{width:100%;justify-content:flex-start;gap:12px;text-align:left;border-radius:14px;padding:14px;min-height:0;box-shadow:none;color:#12161F}}
@@ -409,7 +415,7 @@ def fld_err(key: str, value) -> None:
         if errs[key] != "bad_login":
             errs.pop(key, None)
     if key in errs:
-        st.markdown(f'<style>.st-key-{key} [data-baseweb]{{border-color:#D64545!important}}.st-key-{key} [data-baseweb=input],.st-key-{key} [data-baseweb=textarea]{{box-shadow:0 0 0 1px #D64545!important}}.st-key-{key} input,.st-key-{key} textarea{{border-color:#D64545!important;box-shadow:none!important}}</style>'
+        st.markdown(f'<style>.st-key-{key} [data-baseweb],.st-key-{key} [data-baseweb]:focus-within{{border-color:#D64545!important}}.st-key-{key} [data-baseweb=input],.st-key-{key} [data-baseweb=textarea]{{box-shadow:0 0 0 1px #D64545!important}}.st-key-{key} input,.st-key-{key} textarea{{border-color:#D64545!important;box-shadow:none!important}}</style>'
                     f'<div class="ferr">{icon("circle-alert", 13, "#D64545", 2)}{errs[key] if errs[key] != "bad_login" else "Wrong email or password."}</div>', unsafe_allow_html=True)
 
 
@@ -553,7 +559,9 @@ def steps_html(n: int, acc: str) -> str:
 
 
 def field_icons(items: dict) -> None:
-    css = "".join(f'.st-key-{k} input{{background:{uri(ic, "#8A93A3", 1.7)} 14px center/18px no-repeat!important;padding-left:42px!important}}' for k, ic in items.items())
+    css = "".join(f'.st-key-{k} [data-testid=stTextInputRootElement]{{position:relative}}'
+                  f'.st-key-{k} [data-testid=stTextInputRootElement]::before{{content:"";position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;background:{uri(ic, "#8A93A3", 1.7)} center/contain no-repeat;z-index:5;pointer-events:none}}'
+                  f'.st-key-{k} input{{padding-left:42px!important}}' for k, ic in items.items())
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
@@ -572,17 +580,16 @@ def screen_auth() -> None:
         with st.container(key="setup_auth"):
             if mode == "create":
                 st.markdown(steps_html(1, p["acc"]) + '<div class="setup-h">Create account</div><div class="setup-s">Your own login for this app.</div>', unsafe_allow_html=True)
-                with st.form("create", border=False):
-                    name = st.text_input("Your name", placeholder="Full name", key="su_name")
-                    fld_err("su_name", name)
-                    email = st.text_input("Email", placeholder="name@example.com", key="su_email")
-                    fld_err("su_email", email)
-                    pw = st.text_input("Password", type="password", key="su_pw", placeholder="At least 8 characters", help="At least 8 characters.")
-                    fld_err("su_pw", pw)
-                    rel = st.selectbox("Who are you to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="su_rel")
-                    fld_err("su_rel", rel)
-                    snote("users", "You can invite members later.")
-                    go_ = st.form_submit_button("Create account", type="primary", use_container_width=True)
+                name = st.text_input("Your name", placeholder="Full name", key="su_name")
+                fld_err("su_name", name)
+                email = st.text_input("Email", placeholder="name@example.com", key="su_email")
+                fld_err("su_email", email)
+                pw = st.text_input("Password", type="password", key="su_pw", placeholder="At least 8 characters", help="At least 8 characters.")
+                fld_err("su_pw", pw)
+                rel = st.selectbox("Who are you to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="su_rel")
+                fld_err("su_rel", rel)
+                snote("users", "You can invite members later.")
+                go_ = st.button("Create account", type="primary", use_container_width=True, key="su_go")
                 if go_:
                     e = {}
                     if not name.strip():
@@ -614,12 +621,11 @@ def screen_auth() -> None:
                     st.rerun()
             else:
                 st.markdown('<div class="setup-h">Sign in</div><div class="setup-s">Welcome back.</div>', unsafe_allow_html=True)
-                with st.form("signin", border=False):
-                    email = st.text_input("Email", placeholder="name@example.com", key="si_email")
-                    fld_err("si_email", email)
-                    pw = st.text_input("Password", type="password", key="si_pw", placeholder="Your password")
-                    fld_err("si_pw", pw)
-                    go_ = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+                email = st.text_input("Email", placeholder="name@example.com", key="si_email")
+                fld_err("si_email", email)
+                pw = st.text_input("Password", type="password", key="si_pw", placeholder="Your password")
+                fld_err("si_pw", pw)
+                go_ = st.button("Sign in", type="primary", use_container_width=True, key="si_go")
                 if go_:
                     e = {}
                     if not email.strip():
