@@ -154,6 +154,44 @@ def fmt_t(sec) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+def parse_t(text: str) -> float | None:
+    m = re.match(r"^\s*(?:(\d+):)?([0-5]?\d(?:\.\d+)?)\s*$", text or "")
+    if not m:
+        return None
+    return (int(m.group(1)) * 60 if m.group(1) else 0) + float(m.group(2))
+
+
+@st.dialog("Correct event")
+def edit_event_dialog(child_id: str, ev: dict) -> None:
+    st.caption(f"{ev['file']} · the clip itself is never changed, only the events read from it.")
+    typ = st.selectbox("Event type", ["Cry", "Movement"], index=0 if ev["type"] == "cry" else 1, key="ee_typ")
+    s_in = st.text_input("Starts at (mm:ss)", value=fmt_t(ev["start"]), key="ee_s")
+    e_in = st.text_input("Ends at (mm:ss)", value=fmt_t(ev["end"]), key="ee_e")
+    c1, c2 = st.columns(2)
+    if c1.button("Save correction", type="primary", use_container_width=True, key="ee_save"):
+        sv, evv = parse_t(s_in), parse_t(e_in)
+        if sv is None or evv is None or evv <= sv:
+            st.error("Check the times: end must be after start, both as mm:ss.")
+            return
+        ans = load_analysis(child_id)
+        for e0 in ans.get(ev["file"], {}).get("events", []):
+            if e0["start"] == ev["start"] and e0["end"] == ev["end"] and e0["type"] == ev["type"]:
+                e0.update({"type": "cry" if typ == "Cry" else "movement", "start": sv, "end": evv, "corrected": True})
+                break
+        save_analysis(child_id, ev["file"], ans[ev["file"]])
+        st.session_state.rec_edit = None
+        st.session_state.rec_edit_nonce = st.session_state.get("rec_edit_nonce", 0) + 1
+        st.rerun()
+    if c2.button("Delete event", use_container_width=True, key="ee_del"):
+        ans = load_analysis(child_id)
+        evs = ans.get(ev["file"], {}).get("events", [])
+        ans[ev["file"]]["events"] = [e0 for e0 in evs if not (e0["start"] == ev["start"] and e0["end"] == ev["end"] and e0["type"] == ev["type"])]
+        save_analysis(child_id, ev["file"], ans[ev["file"]])
+        st.session_state.rec_edit = None
+        st.session_state.rec_edit_nonce = st.session_state.get("rec_edit_nonce", 0) + 1
+        st.rerun()
+
+
 def clip_events(child_id: str, only: str | None = None) -> list:
     ans = load_analysis(child_id)
     out = []
@@ -1229,9 +1267,17 @@ def page_recorded(child: dict) -> None:
                             dur = max(0.1, e["end"] - e["start"])
                             conf = f" · confidence {e['confidence']}" if e.get("confidence") else ""
                             meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
+                            tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
                             rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
-                                     f'<div style="flex:1"><div class="nm">{nm}</div><div class="meta">{meta2}</div></div></div>')
+                                     f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
                         st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                        labels = [f"{fmt_t(e['start'])} {'Cry' if e['type'] == 'cry' else 'Movement'} · {e['file']}" for e in revs]
+                        nonce = st.session_state.get("rec_edit_nonce", 0)
+                        pick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i: "Correct an event..." if i is None else labels[i], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")
+                        if pick is not None:
+                            st.session_state.rec_edit = revs[pick]
+                        if st.session_state.get("rec_edit"):
+                            edit_event_dialog(child["id"], st.session_state.rec_edit)
                     else:
                         st.markdown('<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">No events read from this day\'s clips yet. Analysed clips list their events here.</div></div>', unsafe_allow_html=True)
                 else:

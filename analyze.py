@@ -149,10 +149,14 @@ def detect_motion(path: Path) -> list[dict]:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(gray, (21, 21), 0)
         if prev is not None:
-            diff = cv2.absdiff(gray, prev)
+            # normalise global brightness so light changes do not look like motion
+            g = gray.astype(np.float32)
+            p = prev.astype(np.float32)
+            g = g - g.mean() + p.mean()
+            diff = cv2.absdiff(g.astype(np.uint8), prev)
             _, th = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)
             frac = float(np.count_nonzero(th)) / th.size
-            if frac > 0.02:
+            if 0.02 < frac < 0.60:  # localised change; full-frame jumps are flashes/shakes
                 conf = min(0.97, 0.55 + frac * 5)
                 if cur is None:
                     cur = [t, t + 0.5, conf]
