@@ -28,9 +28,23 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '{min-height:2.3rem;padding:.3rem .9rem}[data-testid="stBaseButton-primary"] p,'
            '[data-testid="stBaseButton-secondary"] p{font-size:13.5px}'
            # day arrows: same height as the Today pill beside them, and clearly faded when disabled
-           '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button'
-           '{min-height:37px!important;height:37px!important;min-width:38px!important;padding:0 8px!important;font-size:15px!important;line-height:1}'
+           # the two day arrows and the Today pill are one set: same height, border, radius, type
+           '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button,[class*="st-key-daynav"] .daypill'
+           '{height:37px!important;min-height:37px!important;border:1px solid #DCE1E8!important;border-radius:10px!important;'
+           'background:#fff!important;box-shadow:none!important;font-size:13px!important;font-weight:650!important;'
+           'color:#3C4655!important;padding:0 12px!important}'
+           '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button{min-width:38px!important;font-size:15px!important;line-height:1}'
            '[class*="st-key-daynav"]{align-items:center!important}'
+           # buttons everywhere sit together on the right, each only as wide as its own text
+           '[data-testid="stButton"],[data-testid="stFormSubmitButton"]{display:flex!important;justify-content:flex-end!important}'
+           '[data-testid="stButton"]>button,[data-testid="stFormSubmitButton"]>button{width:auto!important;min-width:0!important}'
+           '[data-testid="stButton"]>button p,[data-testid="stFormSubmitButton"]>button p{white-space:nowrap!important}'
+           # choice cards (boy/girl, camera source) are full-width cards, not text-sized buttons
+           '[class*="st-key-pick_"] [data-testid="stButton"]>button,[class*="st-key-src_"] [data-testid="stButton"]>button{width:100%!important}'
+           '[data-testid="stFormSubmitButton"]{width:100%!important}'
+           # the sidebar keeps its full-width, left-aligned nav rows
+           '[data-testid=stSidebar] [data-testid="stButton"]{display:block!important}'
+           '[data-testid=stSidebar] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important}'
            '[class*="st-key-dn_prev"] button:disabled,[class*="st-key-dn_next"] button:disabled'
            '{opacity:1!important;background:#EDF0F4!important;border-color:#DFE4EB!important;color:#98A2B3!important}'
            '[class*="st-key-dn_prev"] button:disabled p,[class*="st-key-dn_next"] button:disabled p'
@@ -412,6 +426,9 @@ header[data-testid=stHeader]{display:block!important;background:transparent!impo
 .st-key-tb_actions [data-testid=stColumn]:nth-child(-n+2){display:none!important}
 /* a day row keeps its date and thumbnails on one line, then puts the description and chips underneath
    instead of squeezing the description into a one-letter column */
+/* stacked cards keep an even, comfortable gap on a phone instead of touching */
+[data-testid=stHorizontalBlock]{row-gap:14px!important}
+[class*="st-key-card_"]{margin-bottom:14px!important}
 .dayrow{flex-wrap:wrap;row-gap:10px}
 .dayrow .info{flex:1 1 100%!important;min-width:100%!important}
 /* same treatment for a clip row: thumbnail first, name and details on their own full-width line */
@@ -487,6 +504,12 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stElementContainer]:has(iframe[height="0"]){{display:none!important}}
 [data-testid=stMainBlockContainer],.block-container{{padding:0 26px 40px!important;max-width:none!important}}
 [data-testid=stSidebar]{{width:236px!important;min-width:236px!important;background:#fff;border-right:1px solid #E5E8EE}}
+/* on a desktop the sidebar is always there: it can never end up collapsed or empty on any page */
+@media (min-width: 769px){{
+[data-testid=stSidebar],[data-testid=stSidebar][aria-expanded="false"],nav[data-testid=stSidebar]{{display:block!important;visibility:visible!important;opacity:1!important;transform:none!important;position:relative!important;left:0!important;width:236px!important;min-width:236px!important;max-width:236px!important;margin-left:0!important}}
+[data-testid=stSidebarContent]{{display:block!important;visibility:visible!important;opacity:1!important;transform:none!important}}
+[data-testid=stSidebarUserContent]{{display:block!important;visibility:visible!important;opacity:1!important}}
+}}
 [data-testid=stSidebarContent],[data-testid=stSidebarContent]>div{{padding:0!important}}
 [data-testid=stSidebarUserContent]{{padding:18px 14px 12px!important;width:100%!important;margin:0!important}}
 .st-key-kidwrap,[class*="st-key-nav_"],.sb-foot,.sb-logo{{margin-left:4px!important;margin-right:4px!important;width:auto!important}}
@@ -630,7 +653,12 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 @keyframes sbmPop{{from{{opacity:0;transform:scale(.97)}}to{{opacity:1;transform:scale(1)}}}}
 .stApp button{{transition:background-color .15s ease,border-color .15s ease,color .15s ease}}
 .prevbox{{height:140px;border:1.5px dashed #D5D0C8;border-radius:12px;background:#F1EEE9;display:flex;align-items:center;justify-content:center;text-align:center;color:#8A8274;font-size:13px}}
-[class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:252px;right:16px;bottom:18px;z-index:999;width:auto!important;max-width:none!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 20px 14px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
+[class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:auto!important;right:16px!important;bottom:18px;z-index:999;width:fit-content!important;max-width:min(620px,calc(100vw - 40px))!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 16px 14px 20px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
+[class*="st-key-card_upnote"] [data-testid=stHorizontalBlock],[class*="st-key-card_recnote"] [data-testid=stHorizontalBlock]{{align-items:flex-start!important;gap:8px!important}}
+[class*="st-key-x_upnote"],[class*="st-key-x_recnote"]{{position:absolute!important;top:4px!important;right:4px!important;z-index:6!important;width:auto!important}}
+/* a lone save button sits at the right edge like every other button */
+[class*="st-key-set_child_save"]{{display:flex!important;justify-content:flex-end!important;width:100%!important}}
+[class*="st-key-x_upnote"] button,[class*="st-key-x_recnote"] button{{width:22px!important;height:22px!important;min-height:22px!important;padding:0!important;font-size:12px!important;color:#8A93A3!important;background:transparent!important;border:none!important}}
 @keyframes tin{{from{{transform:translateY(100%)}}to{{transform:none}}}}
 @keyframes tout{{to{{transform:translateY(100%);opacity:0;visibility:hidden}}}}
 .ferr{{display:flex;gap:6px;align-items:center;color:#D64545;font-size:12.5px;margin:-8px 0 10px}}
@@ -668,9 +696,10 @@ def note_card(key: str, text: str) -> None:
     if st.session_state.get("dis_" + key):
         return
     with st.container(key="card_" + key):
-        c1, c2 = st.columns([40, 1])
-        c1.markdown(f'<div style="display:flex;gap:14px;align-items:center"><img src="data:image/png;base64,{mascot_b64()}" style="height:46px;width:auto;flex:0 0 auto"><div><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#8A93A3;margin-bottom:2px">GOOD TO KNOW</div><div style="font-size:13.5px;color:#3C4655;line-height:1.55">{text}</div></div></div>', unsafe_allow_html=True)
-        if c2.button("✕", key="x_" + key, type="tertiary", help="Dismiss"):
+        # no columns here: the close button is placed at the top right of the box by CSS,
+        # so the note keeps fitting its text instead of reserving a column for the X
+        st.markdown(f'<div style="display:flex;gap:14px;align-items:center;padding-right:26px"><img src="data:image/png;base64,{mascot_b64()}" style="height:46px;width:auto;flex:0 0 auto"><div><div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#8A93A3;margin-bottom:2px">GOOD TO KNOW</div><div style="font-size:13.5px;color:#3C4655;line-height:1.55">{text}</div></div></div>', unsafe_allow_html=True)
+        if st.button("✕", key="x_" + key, type="tertiary", help="Dismiss"):
             st.session_state["dis_" + key] = True
             st.rerun()
 
@@ -1185,11 +1214,11 @@ def page_live(child: dict) -> None:
             pc = palette(child["gender"])
             st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
                         '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
-            b1, b2 = st.columns(2)
-            if b1.button("Start monitoring", type="primary", use_container_width=True, key="start_mon"):
-                st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
-            if b2.button("Upload a clip", use_container_width=True, key="live_upload"):
-                go("uploads")
+            with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="live_btns"):
+                if st.button("Start monitoring", type="primary", key="start_mon"):
+                    st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
+                if st.button("Upload a clip", key="live_upload"):
+                    go("uploads")
             st.markdown('<div style="border-top:1px solid #EDEFF3;margin:60px -18px 0;padding:14px 18px;font-size:12px;color:#5C6675">Placeholder: monitoring is not built yet.</div>', unsafe_allow_html=True)
     with st.container(key="card_events"):
         st.markdown('<div class="sect">Last events <span class="m">newest first</span></div>'
@@ -1204,12 +1233,14 @@ def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = 
 
 
 def page_uploads(child: dict) -> None:
-    uh = st.columns([8, 1.4, 1.25])
+    uh = st.columns([8, 2.6])
     uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub">Every clip exactly as it was uploaded. The files are never edited or deleted; only the events read from them can change.</div>', unsafe_allow_html=True)
-    if uh[1].button("Choose folder", key="hd_folder", use_container_width=True):
-        st.toast("Choosing a watched folder comes later. For now use Add clips.")
-    if uh[2].button("Add clips", key="hd_add", type="primary", use_container_width=True):
-        add_clip_dialog(child)
+    with uh[1]:
+        with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="up_head_btns"):
+            if st.button("Choose folder", key="hd_folder"):
+                st.toast("Choosing a watched folder comes later. For now use Add clips.")
+            if st.button("Add clips", key="hd_add", type="primary"):
+                add_clip_dialog(child)
     left, right = st.columns([1.75, 1])
     ups = list_uploads(child["id"])
     with left:
@@ -1406,14 +1437,18 @@ def page_recorded(child: dict) -> None:
                     body = '<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>'
                 st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
         return
-    hc = st.columns([8, 1.25, 1.25])
+    hc = st.columns([8, 2.4])
     hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub">Everything saved so far, newest day first. Open a day to see its timeline.</div>', unsafe_allow_html=True)
-    if hc[1].button("Today", key="hd_today", use_container_width=True):
+    with hc[1]:
+        with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="rec_head_btns"):
+            today_clicked = st.button("Today", key="hd_today")
+            addclip_clicked = st.button("Add a clip", key="hd_addclip", type="primary")
+    if today_clicked:
         if dl:
             st.session_state.rec_idx = 0; st.session_state.rec_day = True; st.rerun()
         else:
             st.toast("No days yet. Add a clip first.")
-    if hc[2].button("Add a clip", key="hd_addclip", type="primary", use_container_width=True):
+    if addclip_clicked:
         add_clip_dialog(child)
     left, right = st.columns([1.9, 1])
     with left:
@@ -1781,12 +1816,14 @@ def screen_app() -> None:
         pick = st.session_state.get("set_gender") or child["gender"]
     inject_css(palette(child["gender"]), page=page, pick=pick)
     sidebar(u, child, page)
+    topbar({"live": "Live", "recorded": "Recorded", "uploads": "Uploads", "ask": "Ask", "settings": "Settings"}[page])
+    # the scroll reset runs after the top bar, so a page change cannot shift the bar's element slot
+    # and leave a stale copy of the previous page's bar in the DOM
     _pk = (page, st.session_state.get("rec_day"))
     if st.session_state.get("_lastpage") != _pk:
         st.session_state["_lastpage"] = _pk
         import streamlit.components.v1 as _c
         _c.html("<script>const m=parent.document.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);</script>", height=0)
-    topbar({"live": "Live", "recorded": "Recorded", "uploads": "Uploads", "ask": "Ask", "settings": "Settings"}[page])
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
 
 
