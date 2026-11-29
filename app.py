@@ -34,22 +34,26 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '{opacity:1!important;background:#EDF0F4!important;border-color:#DFE4EB!important;color:#98A2B3!important}'
            '[class*="st-key-dn_prev"] button:disabled p,[class*="st-key-dn_next"] button:disabled p'
            '{color:#98A2B3!important}'
-           # suggestion chips: each sized to its own full text, wrapping from the left
-           '[class*="st-key-ask_sug"] [data-testid="stHorizontalBlock"]'
-           '{flex-direction:row!important;flex-wrap:wrap!important;gap:8px!important;justify-content:flex-start!important}'
-           '@media (max-width:640px){[class*="st-key-ask_sug"] [data-testid="stHorizontalBlock"]'
-           '{flex-direction:row!important;flex-wrap:wrap!important}'
-           '[class*="st-key-ask_sug"] [data-testid="stColumn"]{width:auto!important;flex:0 0 auto!important}}'
-           '[class*="st-key-ask_sug"] [data-testid="stColumn"]'
-           '{flex:0 0 auto!important;width:auto!important;min-width:0!important}'
-           '[class*="st-key-ask_sug"] button{white-space:nowrap!important}'
+           # suggestion chips: each sized to its own full text, side by side, wrapping from the left
+           '[class*="st-key-ask_sug"]{width:100%!important;display:flex!important;flex-direction:row!important;'
+           'flex-wrap:wrap!important;gap:8px!important;justify-content:flex-start!important;align-items:center!important}'
+           '[class*="st-key-ask_sug"]>[data-testid="stElementContainer"]'
+           '{width:auto!important;flex:0 0 auto!important;min-width:0!important;max-width:100%!important}'
+           '[class*="st-key-ask_sug"] button{white-space:nowrap!important;width:auto!important}'
+           '[class*="st-key-ask_sug"] button p{white-space:nowrap!important}'
            # clip names stay on one line like every other row, instead of wrapping mid-name
            '.uprow .nm,.tlrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
            # the Uploaded tab in the Attach dialog carries the app's primary colour
-           '[data-baseweb="tab-list"] [data-baseweb="tab"]:nth-child(4) p'
-           '{color:#3C5A78!important;font-weight:700!important}'
+           '[role="tablist"] [role="tab"]:last-child p{color:#3C5A78!important;font-weight:700!important}'
+           # dialog clip rows read like every other list row: name left, not centred
+           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"]'
+           '{justify-content:flex-start!important;padding-left:14px!important;padding-right:14px!important}'
+           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"] p{text-align:left!important;width:100%!important}'
            '</style>')
 st.set_page_config(page_title="Smart Baby Monitor", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide")
+
+# one shared stylesheet for every page: buttons, day arrows, suggestion chips, clip rows
+st.markdown(BTN_CSS, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- storage
@@ -1609,11 +1613,9 @@ def page_ask(child: dict) -> None:
             attach_chip()
             q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
             with st.container(key="ask_sug"):
-                sugc = st.columns([16, 22, 23], gap="small")
-                for si, (col, s) in enumerate(zip(sugc, ("When did he cry?", "What happened at 2:30?", "Was there any movement?"))):
-                    with col:
-                        if st.button(s, key=f"chip_{si}", use_container_width=True):
-                            submit(s, None)
+                for si, s in enumerate(("When did he cry?", "What happened at 2:30?", "Was there any movement?")):
+                    if st.button(s, key=f"chip_{si}"):
+                        submit(s, None)
             st.markdown(helper, unsafe_allow_html=True)
     else:
         with st.columns(ASK_W)[1]:
