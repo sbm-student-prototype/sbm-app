@@ -29,7 +29,8 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stBaseButton-secondary"] p{font-size:13.5px}'
            # day arrows: same height as the Today pill beside them, and clearly faded when disabled
            '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button'
-           '{min-height:37px!important;height:37px!important;padding:0!important;font-size:15px!important;line-height:1}'
+           '{min-height:37px!important;height:37px!important;min-width:38px!important;padding:0 8px!important;font-size:15px!important;line-height:1}'
+           '[class*="st-key-daynav"]{align-items:center!important}'
            '[class*="st-key-dn_prev"] button:disabled,[class*="st-key-dn_next"] button:disabled'
            '{opacity:1!important;background:#EDF0F4!important;border-color:#DFE4EB!important;color:#98A2B3!important}'
            '[class*="st-key-dn_prev"] button:disabled p,[class*="st-key-dn_next"] button:disabled p'
@@ -409,6 +410,15 @@ header[data-testid=stHeader]{display:block!important;background:transparent!impo
 @media (max-width: 560px){
 .tb-memhide{display:none!important}
 .st-key-tb_actions [data-testid=stColumn]:nth-child(-n+2){display:none!important}
+/* a day row keeps its date and thumbnails on one line, then puts the description and chips underneath
+   instead of squeezing the description into a one-letter column */
+.dayrow{flex-wrap:wrap;row-gap:10px}
+.dayrow .info{flex:1 1 100%!important;min-width:100%!important}
+/* same treatment for a clip row: thumbnail first, name and details on their own full-width line */
+.uprow{flex-wrap:wrap;row-gap:8px}
+.uprow>div:nth-of-type(2){flex:1 1 100%!important;min-width:100%!important}
+.uprow .nm{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+.tlrow{flex-wrap:wrap;row-gap:6px}
 }
 """
 
@@ -1290,17 +1300,20 @@ def day_list(ups: list) -> list:
 
 def day_nav(n: int, title: str, sub: str, rel: str) -> None:
     i = st.session_state.get("rec_idx", 0)
-    c = st.columns([1.5, 4.9, 0.55, 1.15, 0.55, 1.25])
+    c = st.columns([1.5, 4.6, 2.9])
     if c[0].button("‹ All recordings", key="rec_back", use_container_width=True):
         st.session_state.rec_day = None; st.rerun()
     c[1].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
-    if c[2].button("‹", key="dn_prev", disabled=i >= n - 1, use_container_width=True, help="Previous (older) day"):
-        st.session_state.rec_idx = i + 1; st.rerun()
-    c[3].markdown(f'<div class="daypill">{rel}</div>', unsafe_allow_html=True)
-    if c[4].button("›", key="dn_next", disabled=i <= 0, use_container_width=True, help="Next (newer) day"):
-        st.session_state.rec_idx = i - 1; st.rerun()
-    if c[5].button("Add a clip", key="dn_add", type="primary", use_container_width=True):
-        add_clip_dialog(child_g)
+    with c[2]:
+        # one tight group with the same gap as every other button row on every page
+        with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="daynav"):
+            if st.button("‹", key="dn_prev", disabled=i >= n - 1, help="Previous (older) day"):
+                st.session_state.rec_idx = i + 1; st.rerun()
+            st.markdown(f'<div class="daypill">{rel}</div>', unsafe_allow_html=True)
+            if st.button("›", key="dn_next", disabled=i <= 0, help="Next (newer) day"):
+                st.session_state.rec_idx = i - 1; st.rerun()
+            if st.button("Add a clip", key="dn_add", type="primary"):
+                add_clip_dialog(child_g)
 
 
 def page_recorded(child: dict) -> None:
@@ -1467,7 +1480,11 @@ def page_ask(child: dict) -> None:
             st.session_state.ask_attach = None
             st.rerun()
 
-    @st.dialog("Attach a file")
+    def _attach_closed() -> None:
+        # closing the dialog without picking a clip must not leave it armed to reopen
+        st.session_state["ask_attach_open"] = False
+
+    @st.dialog("Attach a file", on_dismiss=_attach_closed)
     def attach_dialog() -> None:
         def pick(nm: str, tab: str) -> None:
             if st.button(nm, key=f"ask_pick_{tab}_{nm}", use_container_width=True):
@@ -1555,7 +1572,7 @@ def page_ask(child: dict) -> None:
 
     with st.columns(ASK_W)[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="ask_tools"):
-            if st.button("Attach a clip", key="ask_attach_btn", icon=":material/attach_file:"):
+            if st.button("Attach a clip", key="ask_attach_btn", icon=":material/attach_file:", type="primary"):
                 st.session_state.ask_attach_open = True
             history_popover()
         if st.session_state.get("ask_attach_open"):
