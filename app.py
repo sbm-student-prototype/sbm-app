@@ -1213,9 +1213,29 @@ def page_recorded(child: dict) -> None:
                         rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{t}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
                                  f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div><span style="font-size:13px;font-weight:650;color:#3C4655">Edit</span></div>')
                     st.markdown(f'<div class="sect">Timeline <span class="m">4 events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                elif kind == "real":
+                    ans = load_analysis(child["id"])
+                    revs = []
+                    for u0 in d[1]:
+                        an0 = ans.get(u0["name"])
+                        for e in (an0 or {}).get("events", []):
+                            revs.append({**e, "file": u0["name"]})
+                    revs.sort(key=lambda e: (e["file"], e["start"]))
+                    if revs:
+                        rows = ""
+                        for e in revs:
+                            k2 = "cry" if e["type"] == "cry" else "warn"
+                            nm = "Cry" if e["type"] == "cry" else "Movement"
+                            dur = max(0.1, e["end"] - e["start"])
+                            conf = f" · confidence {e['confidence']}" if e.get("confidence") else ""
+                            meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
+                            rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
+                                     f'<div style="flex:1"><div class="nm">{nm}</div><div class="meta">{meta2}</div></div></div>')
+                        st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                    else:
+                        st.markdown('<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">No events read from this day\'s clips yet. Analysed clips list their events here.</div></div>', unsafe_allow_html=True)
                 else:
-                    msg = "Demo data only has event details for the newest day." if kind == "demo" else "No events yet. Event detection comes in stage 2."
-                    st.markdown(f'<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">{msg}</div></div>', unsafe_allow_html=True)
+                    st.markdown('<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">Demo data only has event details for the newest day.</div></div>', unsafe_allow_html=True)
             if kind == "demo" and i == 0:
                 with st.container(key="card_hours"):
                     hrs = [0.1,0.1,0.1,0.2,0.2,0.8,0.5,0.3,0.55,0.12,0.1,0.1,0.12,0.15,0.12,0.18,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]
@@ -1229,7 +1249,17 @@ def page_recorded(child: dict) -> None:
                 if kind == "demo" and i == 0:
                     body = uprow("crib_friday_night.mp4", "00:28 · 22:40 · 4 events", "analysed", "cry") + uprow("crib_saturday_morning.mp4", "00:19 · 06:15 · 2 events", "analysed", "warn")
                 elif kind == "real":
-                    body = "".join(uprow(u["name"], f'{u["size"]//1024} KB', "saved") for u in d[1])
+                    ans2 = load_analysis(child["id"])
+                    body = ""
+                    for u in d[1]:
+                        an = ans2.get(u["name"])
+                        if an is not None:
+                            evs = an.get("events", [])
+                            cry = any(e["type"] == "cry" for e in evs)
+                            dur = f"{fmt_t(an['duration'])} · " if an.get("duration") else ""
+                            body += uprow(u["name"], f"{dur}{u['size']//1024} KB · {len(evs)} events", "analysed", "cry" if cry else "calm")
+                        else:
+                            body += uprow(u["name"], f'{u["size"]//1024} KB', "saved")
                 else:
                     body = '<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>'
                 st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
