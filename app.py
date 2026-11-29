@@ -1783,6 +1783,10 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
         if b2.button("**Girl**", key="pick_girl", use_container_width=True):
             st.session_state.set_gender = "girl"
             st.rerun()
+        _dirty = (nm.strip() != child["name"] or int(age) != int(child.get("age", 0)) or unit != child.get("unit", unit)
+                  or st.session_state.get("set_gender") != child["gender"])
+        if _dirty:
+            st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
         if st.button("Save child details", type="primary", key="set_child_save"):
             child["name"] = nm.strip() or child["name"]
             child["age"] = int(age)
