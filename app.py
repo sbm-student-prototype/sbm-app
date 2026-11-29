@@ -974,7 +974,9 @@ def page_ask(child: dict) -> None:
     for m in st.session_state.get("ask_log", []):
         st.markdown(f'<div style="display:flex;justify-content:flex-end;margin:10px 0"><div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{m}</div></div>'
                     '<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
-    q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True, file_type=VIDEO_TYPES + ["jpg", "jpeg", "png"])
+    with st.bottom:
+        q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True, file_type=VIDEO_TYPES + ["jpg", "jpeg", "png"])
+        st.markdown('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>', unsafe_allow_html=True)
     if q is not None and hasattr(q, "files"):
         for f in q.files:
             save_upload(child["id"], f.name, f.getvalue())
@@ -983,7 +985,7 @@ def page_ask(child: dict) -> None:
         import html as _h
         st.session_state.setdefault("ask_log", []).append(_h.escape(q))
         st.rerun()
-    st.markdown('<div style="font-size:12px;color:#9AA4B4;text-align:center;margin-top:6px">Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>', unsafe_allow_html=True)
+
 
 
 def page_settings(u: dict, child: dict) -> None:
