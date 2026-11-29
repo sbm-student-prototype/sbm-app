@@ -218,7 +218,8 @@ html,body,.stApp{background:#14171C;color:#E4E8EF}
 .iconpill,.avatar{background:#232A36;border-color:#3A4454;color:#C7CFDA}
 .members .av{border-color:#1B2029}
 .addp{background:#232A36;border-color:#3A4454;color:#9AA6B5}
-[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput],[data-testid=stSelectbox] [data-baseweb=select]>div{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
+[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput],[data-testid=stSelectbox] [data-baseweb=select]>div,[data-testid=stSelectbox] div[role=group]{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
+[data-testid=stSelectbox] input[role=combobox]{color:#E4E8EF}
 [data-testid=stTextInput] input:-webkit-autofill{-webkit-text-fill-color:#E4E8EF;caret-color:#E4E8EF;transition:background-color 999999s ease-in-out 0s}
 [data-testid=stChatInput] textarea{color:#E4E8EF}
 [data-testid=stBaseButton-secondary]{background:#232A36;border-color:#3A4454;color:#C7CFDA}
@@ -368,8 +369,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stTextInput] label p,[data-testid=stNumberInput] label p,[data-testid=stTextArea] label p,[data-testid=stSelectbox] label p{{font-size:12.5px;font-weight:650;color:#3C4655}}
 [data-testid=stTextInput] input:-webkit-autofill,[data-testid=stTextInput] input:-webkit-autofill:hover,[data-testid=stTextInput] input:-webkit-autofill:focus{{caret-color:#12161F;-webkit-text-fill-color:#12161F;transition:background-color 999999s ease-in-out 0s}}
 [data-baseweb=base-input]:focus-within{{border-color:#E2E8F0!important;box-shadow:0 0 0 1px #E2E8F0!important}}
-[data-testid=stSelectbox] [data-baseweb=select]>div{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important;min-height:46px;font-size:14px}}
-[data-testid=stSelectbox] [data-baseweb=select]>div:focus-within,[data-testid=stSelectbox] [data-baseweb=select]>div:hover{{border-color:#E2E8F0!important;box-shadow:none!important}}
+[data-testid=stSelectbox] [data-baseweb=select]>div,[data-testid=stSelectbox] div[role=group]{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important;min-height:46px;font-size:14px;color:#12161F!important}}
+[data-testid=stSelectbox] [data-baseweb=select]>div:focus-within,[data-testid=stSelectbox] [data-baseweb=select]>div:hover,[data-testid=stSelectbox] div[role=group]:focus-within,[data-testid=stSelectbox] div[role=group]:hover{{border-color:#E2E8F0!important;box-shadow:none!important}}
+[data-testid=stSelectbox] input[role=combobox]{{background:transparent!important;color:#12161F!important}}
 .st-key-setup_auth [data-testid=stBaseButton-primary]{{margin-top:10px}}
 [data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
@@ -419,7 +421,7 @@ def fld_err(key: str, value) -> None:
         if errs[key] != "bad_login":
             errs.pop(key, None)
     if key in errs:
-        st.markdown(f'<style>.st-key-{key} [data-baseweb],.st-key-{key} [data-baseweb]:focus-within{{border-color:#D64545!important}}.st-key-{key} [data-baseweb=input],.st-key-{key} [data-baseweb=textarea]{{box-shadow:0 0 0 1px #D64545!important}}.st-key-{key} input,.st-key-{key} textarea{{border-color:#D64545!important;box-shadow:none!important}}</style>'
+        st.markdown(f'<style>.st-key-{key} [data-baseweb],.st-key-{key} [data-baseweb]:focus-within,.st-key-{key} div[role=group],.st-key-{key} div[role=group]:focus-within{{border-color:#D64545!important}}.st-key-{key} [data-baseweb=input],.st-key-{key} [data-baseweb=textarea]{{box-shadow:0 0 0 1px #D64545!important}}.st-key-{key} input,.st-key-{key} textarea{{border-color:#D64545!important;box-shadow:none!important}}</style>'
                     f'<div class="ferr">{icon("circle-alert", 13, "#D64545", 2)}{errs[key] if errs[key] != "bad_login" else "Wrong email or password."}</div>', unsafe_allow_html=True)
 
 
