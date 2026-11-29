@@ -192,7 +192,7 @@ EXTRA_BASE_CSS = """
 .st-key-su_row1 [data-testid=stHorizontalBlock]{flex-direction:column!important;flex-wrap:nowrap!important}
 .st-key-su_row1 [data-testid=stHorizontalBlock]>div{width:100%!important;flex:1 1 100%!important;min-width:100%!important}
 [data-testid=stMainBlockContainer],.block-container{padding:0 14px 30px!important}
-.topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:auto;min-height:60px;flex-wrap:wrap;row-gap:6px}
+.topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:64px!important;min-height:64px;flex-wrap:nowrap;overflow:hidden}
 .hsearch{display:none!important}
 .st-key-tb_actions{right:-2px}
 header[data-testid=stHeader]{display:block!important;background:transparent!important;height:0!important}
@@ -216,6 +216,7 @@ html,body,.stApp{background:#14171C;color:#E4E8EF}
 .sb-status{background:#232A36;border-color:#334052;color:#C7CFDA}
 .sb-foot{border-color:#2B3340}
 .iconpill,.avatar{background:#232A36;border-color:#3A4454;color:#C7CFDA}
+[data-testid=stPopoverBody]{background:#232A36!important;border-color:#3A4454!important}
 .members .av{border-color:#1B2029}
 .addp{background:#232A36;border-color:#3A4454;color:#9AA6B5}
 [data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput],[data-testid=stSelectbox] [data-baseweb=select]>div,[data-testid=stSelectbox] div[role=group]{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
@@ -315,7 +316,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 
 [data-testid=stPopoverBody] button{{width:100%;justify-content:flex-start;border:none;background:transparent;font-weight:600;border-radius:10px}}
 /* top bar */
-.topbar{{height:64px;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:-32px -26px 22px}}
+.topbar{{height:64px!important;max-height:64px;flex-wrap:nowrap;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:-32px -26px 22px}}
 .topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
 .topright{{display:flex;align-items:center;gap:10px}}
 .hsearch{{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid #E5E8EE;border-radius:999px;padding:8px 13px;width:170px;font-size:12.5px;color:#8A93A3}}
@@ -377,6 +378,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
 [class*="st-key-src_"] button:focus,[class*="st-key-src_"] button:focus-visible,[class*="st-key-src_"] button:active{{box-shadow:none!important;outline:none!important}}
 [data-testid=stPopover] button:focus,[data-testid=stPopover] button:focus-visible{{box-shadow:none!important;outline:none!important}}
+[data-testid=stPopoverBody]{{background:#fff!important;border:1px solid #E5E8EE!important;border-radius:12px!important}}
 [class*="st-key-pick_"] button,[class*="st-key-src_"] button{{width:100%;justify-content:flex-start;gap:12px;text-align:left;border-radius:14px;padding:14px;min-height:0;box-shadow:none;color:#12161F}}
 [class*="st-key-pick_"] button::before,[class*="st-key-src_"] button::before{{content:"";flex:0 0 auto;border-radius:50%}}
 [class*="st-key-pick_"] button::before{{width:38px;height:38px}}
