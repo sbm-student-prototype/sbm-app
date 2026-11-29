@@ -189,6 +189,8 @@ EXTRA_BASE_CSS = """
 .daypill{display:flex;align-items:center;justify-content:center;height:37px;border:1px solid #E2E8F0;border-radius:999px;background:#fff;font-size:13px;font-weight:650;color:#3C4655}
 .memrow{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:13.5px;color:#3C4655}
 @media (max-width: 768px){
+.st-key-su_row1 [data-testid=stHorizontalBlock]{flex-direction:column!important;flex-wrap:nowrap!important}
+.st-key-su_row1 [data-testid=stHorizontalBlock]>div{width:100%!important;flex:1 1 100%!important;min-width:100%!important}
 [data-testid=stMainBlockContainer],.block-container{padding:0 14px 30px!important}
 .topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:auto;min-height:60px;flex-wrap:wrap;row-gap:6px}
 .hsearch{display:none!important}
@@ -371,6 +373,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .st-key-setup_auth [data-testid=stBaseButton-primary]{{margin-top:10px}}
 [data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
+[class*="st-key-src_"] button:focus,[class*="st-key-src_"] button:focus-visible,[class*="st-key-src_"] button:active{{box-shadow:none!important;outline:none!important}}
 [class*="st-key-pick_"] button,[class*="st-key-src_"] button{{width:100%;justify-content:flex-start;gap:12px;text-align:left;border-radius:14px;padding:14px;min-height:0;box-shadow:none;color:#12161F}}
 [class*="st-key-pick_"] button::before,[class*="st-key-src_"] button::before{{content:"";flex:0 0 auto;border-radius:50%}}
 [class*="st-key-pick_"] button::before{{width:38px;height:38px}}
@@ -399,6 +402,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .stepl{{font-size:12.5px;font-weight:650;color:#6B7585;margin-bottom:18px}}
 .setup-h{{font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.3px;margin:0}} .setup-s{{font-size:13px;color:#5C6675;margin:4px 0 16px}}
 .snote{{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#5C6675;margin:2px 0 14px}}
+.st-key-cam_back,.st-key-cam_go{{margin-top:16px}}
 .prevbox{{height:140px;border:1.5px dashed #D5D0C8;border-radius:12px;background:#F1EEE9;display:flex;align-items:center;justify-content:center;text-align:center;color:#8A8274;font-size:13px}}
 [class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:252px;right:16px;bottom:18px;z-index:999;width:auto!important;max-width:none!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 20px 14px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
 @keyframes tin{{from{{transform:translateY(100%)}}to{{transform:none}}}}
@@ -569,6 +573,31 @@ def snote(ic: str, text: str) -> None:
     st.markdown(f'<div class="snote">{icon(ic, 15, "#6B7585", 1.8)}{text}</div>', unsafe_allow_html=True)
 
 
+AUTOFILL_SYNC = """<script>
+try{(function(){
+  const doc = parent.document;
+  function commit(el){
+    try{
+      if(doc.activeElement === el) return;
+      el.dataset.sbmSynced = el.value;
+      el.focus();
+      const d = Object.getOwnPropertyDescriptor(parent.HTMLInputElement.prototype, 'value').set;
+      d.call(el, el.value);
+      el.dispatchEvent(new Event('input', {bubbles:true}));
+      el.blur();
+    }catch(e){}
+  }
+  function scan(){
+    doc.querySelectorAll('[data-testid=stTextInput] input').forEach(el=>{
+      if(el.value && el.matches(':-webkit-autofill') && el.dataset.sbmSynced !== el.value) commit(el);
+    });
+  }
+  const t = setInterval(scan, 700);
+  setTimeout(()=>clearInterval(t), 45000);
+})();}catch(e){}
+</script>"""
+
+
 def screen_auth() -> None:
     p = palette(None)
     inject_css(p, shell=False)
@@ -580,15 +609,22 @@ def screen_auth() -> None:
         with st.container(key="setup_auth"):
             if mode == "create":
                 st.markdown(steps_html(1, p["acc"]) + '<div class="setup-h">Create account</div><div class="setup-s">Your own login for this app.</div>', unsafe_allow_html=True)
-                name = st.text_input("Your name", placeholder="Full name", key="su_name")
-                fld_err("su_name", name)
+                with st.container(key="su_row1"):
+                    c_name, c_rel = st.columns(2)
+                    with c_name:
+                        name = st.text_input("Your name", placeholder="Full name", key="su_name")
+                        fld_err("su_name", name)
+                    with c_rel:
+                        rel = st.selectbox("Who are you to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="su_rel", help="You can invite members later.")
+                        fld_err("su_rel", rel)
+                rel_other = ""
+                if rel == "Other":
+                    rel_other = st.text_input("Your relation", placeholder="e.g. Grandma", key="su_rel_other")
+                    fld_err("su_rel_other", rel_other)
                 email = st.text_input("Email", placeholder="name@example.com", key="su_email")
                 fld_err("su_email", email)
                 pw = st.text_input("Password", type="password", key="su_pw", placeholder="At least 8 characters", help="At least 8 characters.")
                 fld_err("su_pw", pw)
-                rel = st.selectbox("Who are you to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="su_rel")
-                fld_err("su_rel", rel)
-                snote("users", "You can invite members later.")
                 go_ = st.button("Create account", type="primary", use_container_width=True, key="su_go")
                 if go_:
                     e = {}
@@ -604,10 +640,12 @@ def screen_auth() -> None:
                         e["su_pw"] = "The password needs at least 8 characters."
                     if not rel:
                         e["su_rel"] = "Please choose one."
+                    elif rel == "Other" and not rel_other.strip():
+                        e["su_rel_other"] = "Please fill in your relation."
                     if e:
                         set_errs(e)
                     else:
-                        err = create_user(name, email, pw, rel)
+                        err = create_user(name, email, pw, (rel_other.strip() if rel == "Other" and rel_other.strip() else rel))
                         if err:
                             set_errs({"su_email": err})
                         else:
@@ -646,6 +684,8 @@ def screen_auth() -> None:
                     st.session_state.pop("errs", None)
                     st.rerun()
         st.markdown('<div class="disc">Student prototype. Not a medical device. Everything stays on this laptop.</div>', unsafe_allow_html=True)
+    import streamlit.components.v1 as _ca
+    _ca.html(AUTOFILL_SYNC, height=0)
 
 
 def screen_profile() -> None:
