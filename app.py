@@ -123,6 +123,93 @@ def save_upload(child_id: str, name: str, data: bytes) -> str:
     return dest.name
 
 
+def load_analysis(child_id: str) -> dict:
+    p = child_dir(child_id) / "analysis.json"
+    return json.loads(p.read_text("utf-8")) if p.exists() else {}
+
+
+def save_analysis(child_id: str, name: str, result: dict) -> None:
+    d = child_dir(child_id)
+    a = load_analysis(child_id)
+    a[name] = result
+    (d / "analysis.json").write_text(json.dumps(a, indent=2), "utf-8")
+
+
+def analyze_new_upload(child_id: str, name: str) -> dict | None:
+    try:
+        import analyze as _az
+    except Exception:
+        return None
+    d = child_dir(child_id)
+    res = _az.analyze_clip(d / name, d / "snaps")
+    save_analysis(child_id, name, res)
+    return res
+
+
+def fmt_t(sec) -> str:
+    sec = float(sec or 0)
+    m, s = int(sec // 60), int(round(sec % 60))
+    if s == 60:
+        m, s = m + 1, 0
+    return f"{m:02d}:{s:02d}"
+
+
+def clip_events(child_id: str, only: str | None = None) -> list:
+    ans = load_analysis(child_id)
+    out = []
+    for name, an in ans.items():
+        if only and name != only:
+            continue
+        for e in an.get("events", []):
+            out.append({**e, "file": name})
+    return sorted(out, key=lambda e: (e["file"], e["start"]))
+
+
+def answer_question(q: str, child_id: str, attach: str | None) -> dict:
+    ql = q.lower()
+    real_files = {u["name"] for u in list_uploads(child_id)}
+    if attach and attach not in real_files:
+        return {"text": f"\"{attach}\" is demo material, not an uploaded clip, so there is no analysis on it. Upload it in Uploads and it can be read.", "chips": []}
+    evs = clip_events(child_id, attach)
+    if attach and not evs:
+        an = load_analysis(child_id).get(attach)
+        if an is None:
+            return {"text": f"{attach} has not been analysed yet.", "chips": []}
+        return {"text": f"{attach} was analysed ({fmt_t(an.get('duration') or 0)}) and no cry or movement events were found in it.", "chips": []}
+    if not evs:
+        return {"text": "There are no analysed clips yet. Upload a clip in Uploads (or attach one here) and its events can be searched.", "chips": []}
+    cry = [e for e in evs if e["type"] == "cry"]
+    mov = [e for e in evs if e["type"] == "movement"]
+
+    def chips(sel):
+        return [{"label": f"{fmt_t(e['start'])} to {fmt_t(e['end'])}", "file": e["file"], "start": e["start"]} for e in sel]
+
+    mt = re.search(r"(\d{1,2}):(\d{2})", ql)
+    if mt and ("at" in ql or "happen" in ql or "around" in ql):
+        t = int(mt.group(1)) * 60 + int(mt.group(2))
+        hits = [e for e in evs if e["start"] - 1 <= t <= e["end"] + 1]
+        if hits:
+            kinds = " and ".join(sorted({"crying" if e["type"] == "cry" else "movement" for e in hits}))
+            return {"text": f"At {fmt_t(t)} there was {kinds}.", "chips": chips(hits)}
+        near = min(evs, key=lambda e: min(abs(e["start"] - t), abs(e["end"] - t)))
+        return {"text": f"Nothing was detected at {fmt_t(t)}. The nearest event is {'a cry' if near['type'] == 'cry' else 'movement'} at {fmt_t(near['start'])} in {near['file']}.", "chips": chips([near])}
+    if "cry" in ql or "cried" in ql or "crying" in ql:
+        if not cry:
+            return {"text": "No crying was detected" + (f" in {attach}." if attach else " in any analysed clip."), "chips": []}
+        noun = "once" if len(cry) == 1 else f"{len(cry)} times"
+        files = {e["file"] for e in cry}
+        where = f" in {attach}" if attach else (f" in {next(iter(files))}" if len(files) == 1 else "")
+        return {"text": f"Crying detected {noun}{where}. Tap a time to play that part.", "chips": chips(cry)}
+    if "mov" in ql or "stood" in ql or "stand" in ql:
+        if not mov:
+            return {"text": "No movement events were detected" + (f" in {attach}." if attach else "."), "chips": []}
+        noun = "once" if len(mov) == 1 else f"{len(mov)} times"
+        files = {e["file"] for e in mov}
+        where = f" in {attach}" if attach else (f" in {next(iter(files))}" if len(files) == 1 else "")
+        return {"text": f"Movement detected {noun}{where}. Tap a time to play that part.", "chips": chips(mov)}
+    return {"text": f"{len(evs)} events found ({len(cry)} cry, {len(mov)} movement)" + (f" in {attach}." if attach else " across the analysed clips.") + " Tap a time to play that part.", "chips": chips(evs[:6])}
+
+
 # ---------------------------------------------------------------- ui helpers
 from urllib.parse import quote
 
@@ -1003,14 +1090,25 @@ def page_uploads(child: dict) -> None:
             if demo_on():
                 rows = "".join(uprow(*r) for r in DEMO_UPLOADS)
             else:
+                ans = load_analysis(child["id"])
                 for u in ups:
                     intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
-                    rows += uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact)
+                    an = ans.get(u["name"])
+                    if an is not None:
+                        evs = an.get("events", [])
+                        cry = sum(1 for e in evs if e["type"] == "cry")
+                        mov = sum(1 for e in evs if e["type"] == "movement")
+                        bits = ([f"{cry} cry"] if cry else []) + ([f"{mov} movement"] if mov else [])
+                        dur = f" · {fmt_t(an['duration'])}" if an.get("duration") else ""
+                        meta = f"{u['uploaded'].replace('T', ' ')}{dur} · {u['size'] / 1e6:.1f} MB · {len(evs)} events" + (f" ({', '.join(bits)})" if bits else "")
+                        rows += uprow(u["name"], meta, "analysed", "cry" if cry else "calm", intact)
+                    else:
+                        rows += uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact)
             if rows:
                 st.markdown(f'<div style="margin:10px -18px 0">{rows}</div>', unsafe_allow_html=True)
             else:
                 st.markdown('<div class="empty"><div class="sm">Nothing here yet. Use Add clips above to add a public or test clip.</div></div>', unsafe_allow_html=True)
-            st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing (stage 2) adds events; it never changes the file.</div>', unsafe_allow_html=True)
+            st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing adds events; it never changes the file.</div>', unsafe_allow_html=True)
     with right:
         if demo_on():
             with st.container(key="card_updemo"):
@@ -1030,14 +1128,26 @@ def page_uploads(child: dict) -> None:
                 st.video(str(u["path"]))
                 intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
                 st.markdown(f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 14, "#2C7A52", 2.4)} {"Unchanged since upload" if intact else "File changed since upload"}</div>', unsafe_allow_html=True)
+                an = load_analysis(child["id"]).get(u["name"])
+                if an is not None:
+                    evs = an.get("events", [])
+                    if evs:
+                        lines = " · ".join(f"{fmt_t(e['start'])} {'Cry' if e['type'] == 'cry' else 'Movement'}" for e in evs[:8])
+                        st.markdown(f'<div style="font-size:12.5px;font-weight:650;margin-top:12px">{len(evs)} events read from this clip</div>'
+                                    f'<div style="font-size:11.5px;color:#7A8496;margin-top:4px">{lines}</div>'
+                                    '<div style="font-size:11.5px;color:#7A8496;margin:4px 0 18px">Read automatically from the clip. The file is not changed.</div>', unsafe_allow_html=True)
+                    else:
+                        st.markdown('<div style="font-size:12.5px;color:#7A8496;margin-top:12px">Analysed. No cry or movement events found in this clip.</div>', unsafe_allow_html=True)
     note_card("upnote", "Nothing is uploaded anywhere: the file stays in this app's data folder on this laptop. Originals are saved read-only and checked against a fingerprint (sha256).")
 
 
 def add_clip_ui(child: dict, key: str) -> None:
     rf = st.file_uploader("Drop a clip here, or click to choose", type=VIDEO_TYPES, accept_multiple_files=True, key=key + "_up")
     if rf and st.button("Save to Uploads", type="primary", use_container_width=True, key=key + "_save"):
-        for f in rf:
-            save_upload(child["id"], f.name, f.getvalue())
+        saved = [save_upload(child["id"], f.name, f.getvalue()) for f in rf]
+        for nm in saved:
+            with st.spinner(f"Analysing {nm} for cry and movement..."):
+                analyze_new_upload(child["id"], nm)
         st.toast(f"Saved {len(rf)} clip(s) to Uploads. Originals are read-only.")
         st.rerun()
 
@@ -1177,7 +1287,7 @@ def page_ask(child: dict) -> None:
     first = _h.escape(str(u.get("name", "")).split()[0] or "there")
     pc = palette(child["gender"])
     helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
-              'Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>')
+              'Ask answers from the events the app reads out of your uploaded clips. An attached file is copied into Uploads as a read-only original.</div>')
     st.markdown('<style>[class*="st-key-chip_"] button{border-radius:999px!important;border:1px solid #E2E8F0!important;background:#fff!important;color:#3C4655!important;font-size:13px!important;font-weight:600!important;padding:8px 16px!important;white-space:nowrap}'
                 '[class*="st-key-chip_"] button p{white-space:nowrap}[class*="st-key-chip_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
 
@@ -1291,15 +1401,18 @@ def page_ask(child: dict) -> None:
 
     def submit(text: str, files) -> None:
         for f in files or []:
-            save_upload(child["id"], f.name, f.getvalue())
+            nm = save_upload(child["id"], f.name, f.getvalue())
+            with st.spinner(f"Analysing {nm}..."):
+                analyze_new_upload(child["id"], nm)
         entry = {"q": _h.escape(text)}
         attach = st.session_state.pop("ask_attach", None)
         if attach:
             entry["f"] = attach
+        entry["a"] = answer_question(text, child["id"], _h.unescape(attach) if attach else None)
         st.session_state.setdefault("ask_log", []).append(entry)
         st.rerun()
 
-    def render_msg(m) -> None:
+    def render_msg(m, mi: int = 0) -> None:
         qtext = m["q"] if isinstance(m, dict) else m
         f = m.get("f") if isinstance(m, dict) else None
         card = ""
@@ -1308,8 +1421,20 @@ def page_ask(child: dict) -> None:
                     f'<div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("calm")}</div>'
                     f'<div><div style="font-size:13px;font-weight:650">{f}</div><div style="font-size:11.5px;color:#8A93A3">attached file</div></div></div>')
         st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;margin:10px 0">{card}'
-                    f'<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{qtext}</div></div>'
-                    '<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
+                    f'<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{qtext}</div></div>', unsafe_allow_html=True)
+        a = m.get("a") if isinstance(m, dict) else None
+        if a:
+            st.markdown(f'<div style="font-size:15px;font-weight:500;margin:8px 0 2px">{a["text"]}</div>', unsafe_allow_html=True)
+            chps = a.get("chips") or []
+            if chps:
+                cols = st.columns(min(3, len(chps)))
+                for ci, chp in enumerate(chps):
+                    if cols[ci % len(cols)].button(f"▶ {chp['label']}", key=f"ask_play_{mi}_{ci}", use_container_width=True):
+                        st.session_state.ask_play = chp
+                        st.rerun()
+                st.markdown('<div style="font-size:12px;color:#8A93A3;margin:2px 0 12px">answer from the analysed events · tap a time to play that part</div>', unsafe_allow_html=True)
+        else:
+            st.markdown('<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
 
     msgs = st.session_state.get("ask_log", [])
     q = None
@@ -1337,8 +1462,16 @@ def page_ask(child: dict) -> None:
                         '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
                         f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
                         '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
-        for m in msgs:
-            render_msg(m)
+        for mi, m in enumerate(msgs):
+            render_msg(m, mi)
+        play = st.session_state.get("ask_play")
+        if play:
+            pth = child_dir(child["id"]) / play["file"]
+            if pth.exists():
+                st.video(str(pth), start_time=int(play["start"]))
+            if st.button("Close player", key="ask_play_close"):
+                st.session_state.ask_play = None
+                st.rerun()
         with st.bottom:
             attach_chip()
             q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)

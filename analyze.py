@@ -1,0 +1,223 @@
+"""Stage 2 clip analysis for the Smart Baby Monitor prototype.
+
+Fully local, no API keys, no network:
+- movement events from frame differencing (OpenCV)
+- cry events from the audio track (ffmpeg -> numpy spectral heuristic)
+- one snapshot frame per event for the event log
+
+Everything returned is plain JSON-serialisable data so app.py can store it
+next to the clip metadata. The clip file itself is never modified.
+"""
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import wave
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+SR = 16000  # audio sample rate for analysis
+
+
+def probe(path: Path) -> dict:
+    """Duration, resolution and fps via ffprobe. Best effort."""
+    out = {"duration": None, "width": None, "height": None, "fps": None}
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height,r_frame_rate", "-show_entries", "format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout or "{}")
+        if data.get("format", {}).get("duration"):
+            out["duration"] = round(float(data["format"]["duration"]), 1)
+        st = (data.get("streams") or [{}])[0]
+        out["width"] = st.get("width")
+        out["height"] = st.get("height")
+        rate = st.get("r_frame_rate", "")
+        if "/" in rate:
+            num, den = rate.split("/", 1)
+            if float(den):
+                out["fps"] = round(float(num) / float(den), 2)
+    except Exception:
+        pass
+    return out
+
+
+def _load_audio(path: Path) -> np.ndarray | None:
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(SR),
+             "-f", "wav", "pipe:1"],
+            capture_output=True, timeout=300)
+        if not r.stdout:
+            return None
+        with wave.open(io.BytesIO(r.stdout)) as w:
+            n = w.getnframes()
+            if w.getsampwidth() != 2 or n == 0:
+                return None
+            data = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float32) / 32768.0
+        return data
+    except Exception:
+        return None
+
+
+def detect_cry(path: Path) -> list[dict]:
+    """Heuristic baby-cry detector.
+
+    A cry segment is loud (adaptive energy threshold over the clip's own
+    noise floor), tonal (a clear spectral peak), and its dominant frequency
+    sits in the typical infant cry fundamental band (~250-700 Hz).
+    """
+    audio = _load_audio(path)
+    if audio is None or len(audio) < SR // 2:
+        return []
+    win, hop = SR // 2, SR // 4  # 0.5 s windows, 0.25 s hop
+    hann = np.hanning(win)
+    frames = []
+    for s in range(0, len(audio) - win, hop):
+        seg = audio[s:s + win]
+        rms = float(np.sqrt(np.mean(seg ** 2)))
+        frames.append((s / SR, rms, seg))
+    if not frames:
+        return []
+    rmses = np.array([f[1] for f in frames])
+    floor = float(np.median(rmses))
+    thresh = max(floor * 3.0, 0.015)
+    freqs = np.fft.rfftfreq(win, 1 / SR)
+    band = (freqs >= 250) & (freqs <= 1200)
+    wide = (freqs >= 80) & (freqs <= 4000)
+    raw: list[list[float]] = []
+    cur = None
+    for t, rms, seg in frames:
+        is_cry = False
+        if rms >= thresh:
+            sp = np.abs(np.fft.rfft(seg * hann))
+            if band.any() and sp[band].max() > 0:
+                dom = freqs[band][int(np.argmax(sp[band]))]
+                tonality = sp[band].max() / (sp[wide].mean() + 1e-9)
+                if 250 <= dom <= 700 and tonality > 6.0:
+                    is_cry = True
+        if is_cry:
+            if cur is None:
+                cur = [t, t + 0.5]
+            else:
+                cur[1] = t + 0.5
+        elif cur is not None:
+            raw.append(cur)
+            cur = None
+    if cur is not None:
+        raw.append(cur)
+    merged: list[list[float]] = []
+    for s, e in raw:
+        if merged and s - merged[-1][1] < 1.5:
+            merged[-1][1] = e
+        else:
+            merged.append([s, e])
+    return [{"type": "cry", "start": round(s, 1), "end": round(e, 1),
+             "confidence": 0.85}
+            for s, e in merged if e - s >= 0.5]
+
+
+def detect_motion(path: Path) -> list[dict]:
+    """Movement events from background-free frame differencing, 2 fps sampling."""
+    import cv2  # imported lazily so audio-only runs work without OpenCV
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        return []
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    step = max(1, int(round(fps / 2)))
+    prev = None
+    idx = 0
+    raw: list[list[float]] = []
+    cur = None
+    while True:
+        ok = cap.grab()
+        if not ok:
+            break
+        if idx % step:
+            idx += 1
+            continue
+        ok, frame = cap.retrieve()
+        if not ok:
+            break
+        t = idx / fps
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.GaussianBlur(gray, (21, 21), 0)
+        if prev is not None:
+            diff = cv2.absdiff(gray, prev)
+            _, th = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)
+            frac = float(np.count_nonzero(th)) / th.size
+            if frac > 0.02:
+                conf = min(0.97, 0.55 + frac * 5)
+                if cur is None:
+                    cur = [t, t + 0.5, conf]
+                else:
+                    cur[1] = t + 0.5
+                    cur[2] = max(cur[2], conf)
+            elif cur is not None:
+                raw.append(cur)
+                cur = None
+        prev = gray
+        idx += 1
+    cap.release()
+    if cur is not None:
+        raw.append(cur)
+    merged: list[list[float]] = []
+    for s, e, c in raw:
+        if merged and s - merged[-1][1] < 2.0:
+            merged[-1][1] = e
+            merged[-1][2] = max(merged[-1][2], c)
+        else:
+            merged.append([s, e, c])
+    return [{"type": "movement", "start": round(s, 1), "end": round(max(e, s + 0.5), 1),
+             "confidence": round(c, 2)}
+            for s, e, c in merged if e - s >= 0.5]
+
+
+def _snapshot(path: Path, t: float, dest: Path) -> str | None:
+    """Save a small JPEG frame at time t. Returns the file name or None."""
+    try:
+        import cv2
+        cap = cv2.VideoCapture(str(path))
+        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(t * fps))
+        ok, frame = cap.read()
+        cap.release()
+        if not ok:
+            return None
+        h, w = frame.shape[:2]
+        if w > 320:
+            frame = cv2.resize(frame, (320, int(h * 320 / w)))
+        cv2.imwrite(str(dest), frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        return dest.name
+    except Exception:
+        return None
+
+
+def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
+    """Full analysis of one clip. Returns JSON-serialisable results."""
+    path = Path(path)
+    info = probe(path)
+    events = detect_cry(path) + detect_motion(path)
+    events.sort(key=lambda e: e["start"])
+    if snaps_dir is not None:
+        snaps_dir = Path(snaps_dir)
+        snaps_dir.mkdir(parents=True, exist_ok=True)
+        stem = path.stem[:24]
+        for i, ev in enumerate(events):
+            mid = ev["start"] + (ev["end"] - ev["start"]) / 2
+            name = _snapshot(path, mid, snaps_dir / f"{stem}_ev{i}.jpg")
+            if name:
+                ev["snapshot"] = name
+    return {
+        "duration": info["duration"],
+        "width": info["width"],
+        "height": info["height"],
+        "fps": info["fps"],
+        "analyzed_at": datetime.now().isoformat(timespec="seconds"),
+        "events": events,
+    }
