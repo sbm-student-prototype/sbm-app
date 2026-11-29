@@ -85,8 +85,8 @@ def detect_cry(path: Path) -> list[dict]:
     if not frames:
         return []
     rmses = np.array([f[1] for f in frames])
-    floor = float(np.median(rmses))
-    thresh = max(floor * 3.0, 0.015)
+    floor = float(np.percentile(rmses, 20))  # quiet floor, robust to mostly-cry clips
+    thresh = max(floor * 2.5, 0.015)
     freqs = np.fft.rfftfreq(win, 1 / SR)
     band = (freqs >= 250) & (freqs <= 1200)
     wide = (freqs >= 80) & (freqs <= 4000)
@@ -99,7 +99,8 @@ def detect_cry(path: Path) -> list[dict]:
             if band.any() and sp[band].max() > 0:
                 dom = freqs[band][int(np.argmax(sp[band]))]
                 tonality = sp[band].max() / (sp[wide].mean() + 1e-9)
-                if 250 <= dom <= 700 and tonality > 6.0:
+                # infant cry: fundamental ~300-700 Hz, strongest partial often to 1.2 kHz
+                if tonality > 5.0:
                     is_cry = True
         if is_cry:
             if cur is None:
