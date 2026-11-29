@@ -1069,9 +1069,9 @@ def screen_camera() -> None:
 
 # ---------------------------------------------------------------- main app
 DEMO_UPLOADS = [
-    ("crib_friday_night.mp4", "28 Nov 2026 · 22:40 · 00:28 · 24 MB · 4 events", "analysed", "cry"),
     ("crib_saturday_morning.mp4", "28 Nov 2026 · 06:15 · 00:19 · 16 MB · 2 events", "analysed", "warn"),
-    ("crib_thursday.mp4", "27 Nov 2026 · 23:05 · 00:31 · 27 MB · 3 events", "analysed", "cry"),
+    ("crib_friday_night.mp4", "27 Nov 2026 · 22:40 · 00:28 · 24 MB · 4 events", "analysed", "cry"),
+    ("crib_thursday.mp4", "26 Nov 2026 · 23:05 · 00:31 · 27 MB · 3 events", "analysed", "cry"),
     ("nap_afternoon.mp4", "27 Nov 2026 · 14:20 · 01:04 · 58 MB · analysing, 64%", "analysing", "calm"),
     ("test_clip_living_room.mov", "25 Nov 2026 · 18:02 · 00:12 · 9 MB · not analysed yet", "waiting", "calm"),
 ]
@@ -1519,6 +1519,7 @@ def page_ask(child: dict) -> None:
     u = user()
     first = _h.escape(str(u.get("name", "")).split()[0] or "there")
     pc = palette(child["gender"])
+    page_head("Ask", "Ask about the clips and events saved for " + _h.escape(child["name"]) + ".")
     helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
               'Ask answers from the events the app reads out of your uploaded clips. An attached file is copied into Uploads as a read-only original. Detection can make mistakes, so check the clip.</div>')
     st.markdown('<style>[class*="st-key-chip_"] button{border-radius:999px!important;border:1px solid #E2E8F0!important;background:#fff!important;color:#3C4655!important;font-size:13px!important;font-weight:600!important;padding:8px 16px!important;white-space:nowrap}'
@@ -1739,7 +1740,7 @@ def page_settings(u: dict, child: dict) -> None:
     import html as _h
     page_head("Settings", f"Prototype options. Editing child: {_h.escape(child['name'])}.")
     sec = st.session_state.setdefault("set_sec", "child")
-    css = "".join(f'.st-key-{k}{{display:none!important}}' for sid, _, k in SET_SECS if sid != sec)
+    css = "".join(f'.st-key-{k}{{display:none!important}}[data-testid=stLayoutWrapper]:has(> .st-key-{k}){{display:none!important}}' for sid, _, k in SET_SECS if sid != sec)
     css += "".join(f'.st-key-secnav_{sid} button{{background:{"var(--tint)" if sid == sec else "transparent"}!important;font-weight:{650 if sid == sec else 500}!important;color:#3C4655!important}}' for sid, _, _ in SET_SECS)
     css += ('[class*="st-key-secnav_"]{display:block!important;width:100%!important;margin:0!important}'
             '[class*="st-key-secnav_"] button{width:100%!important;justify-content:flex-start!important;border:none!important;border-radius:10px!important;padding:10px 14px!important;min-height:40px}'
@@ -1822,11 +1823,20 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
                     st.toast("Fill in name and relation.")
 
     with st.container(key="card_set_sounds"):
-        st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). These choices are saved now.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). ' + ('Choices are saved now.' if head else 'Save to keep your choices.') + '</div>', unsafe_allow_html=True)
         s1 = st.toggle("Cry alert sound", value=bool(prefs.get("snd_cry", True)), key="set_snd_cry")
         s2 = st.toggle("Movement alert sound", value=bool(prefs.get("snd_move", True)), key="set_snd_move")
         s3 = st.toggle("Mute all sounds", value=bool(prefs.get("muted")), key="set_muted")
-        if (s1, s2, s3) != (bool(prefs.get("snd_cry", True)), bool(prefs.get("snd_move", True)), bool(prefs.get("muted"))):
+        _chg = (s1, s2, s3) != (bool(prefs.get("snd_cry", True)), bool(prefs.get("snd_move", True)), bool(prefs.get("muted")))
+        if not head:
+            if _chg:
+                st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
+            if st.button("Save sounds", type="primary", key="set_snd_save", disabled=not _chg):
+                prefs["snd_cry"], prefs["snd_move"], prefs["muted"] = s1, s2, s3
+                save_user(u)
+                st.toast("Sound settings saved.")
+                st.rerun()
+        elif _chg:
             prefs["snd_cry"], prefs["snd_move"], prefs["muted"] = s1, s2, s3
             save_user(u)
             st.toast("Sound settings saved.")
@@ -1837,7 +1847,16 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
         n1 = st.toggle("Cry alerts", value=bool(prefs.get("ntf_cry", True)), key="set_ntf_cry")
         n2 = st.toggle("Movement alerts", value=bool(prefs.get("ntf_move", True)), key="set_ntf_move")
         n3 = st.toggle("Daily summary", value=bool(prefs.get("ntf_daily")), key="set_ntf_daily")
-        if (n1, n2, n3) != (bool(prefs.get("ntf_cry", True)), bool(prefs.get("ntf_move", True)), bool(prefs.get("ntf_daily"))):
+        _nchg = (n1, n2, n3) != (bool(prefs.get("ntf_cry", True)), bool(prefs.get("ntf_move", True)), bool(prefs.get("ntf_daily")))
+        if not head:
+            if _nchg:
+                st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
+            if st.button("Save notifications", type="primary", key="set_ntf_save", disabled=not _nchg):
+                prefs["ntf_cry"], prefs["ntf_move"], prefs["ntf_daily"] = n1, n2, n3
+                save_user(u)
+                st.toast("Notification settings saved.")
+                st.rerun()
+        elif _nchg:
             prefs["ntf_cry"], prefs["ntf_move"], prefs["ntf_daily"] = n1, n2, n3
             save_user(u)
             st.toast("Notification settings saved.")
