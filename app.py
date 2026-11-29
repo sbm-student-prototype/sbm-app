@@ -428,6 +428,7 @@ header[data-testid=stHeader]{display:block!important;background:transparent!impo
    instead of squeezing the description into a one-letter column */
 /* stacked cards keep an even, comfortable gap on a phone instead of touching */
 [data-testid=stHorizontalBlock]{row-gap:14px!important}
+[data-testid=stColumn]:has(.kpi){margin-bottom:14px!important}
 [class*="st-key-card_"]{margin-bottom:14px!important}
 .dayrow{flex-wrap:wrap;row-gap:10px}
 .dayrow .info{flex:1 1 100%!important;min-width:100%!important}
@@ -657,6 +658,8 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:auto!important;right:16px!important;bottom:18px;z-index:999;width:fit-content!important;max-width:min(620px,calc(100vw - 40px))!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 16px 14px 20px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
 [class*="st-key-card_upnote"] [data-testid=stHorizontalBlock],[class*="st-key-card_recnote"] [data-testid=stHorizontalBlock]{{align-items:flex-start!important;gap:8px!important}}
 [class*="st-key-x_upnote"],[class*="st-key-x_recnote"]{{position:absolute!important;top:4px!important;right:4px!important;z-index:6!important;width:auto!important}}
+/* the Live stat cards and the cards below them keep the same 16px rhythm as everywhere else */
+.st-key-card_cam,.st-key-card_mon{{margin-top:16px!important}}
 /* day view header: the back button sits on the left content edge and the four controls share one centerline */
 [class*="st-key-rec_back"],[class*="st-key-rec_back"] [data-testid="stButton"]{{justify-content:flex-start!important;width:100%!important}}
 [class*="st-key-daynav"]{{align-items:center!important}}
@@ -1207,7 +1210,7 @@ def page_live(child: dict) -> None:
              ("Monitoring", "Stopped", "Camera and microphone off"), ("Events in 24 h", "0", "Nothing to review")]
     for col, (lab, val, n) in zip(k, cards):
         col.markdown(f'<div class="card kpi"><div class="lab">{lab}</div><div class="val">{val}</div><div class="note">{n}</div></div>', unsafe_allow_html=True)
-    st.markdown("<div style=\"height:2px\"></div>", unsafe_allow_html=True)
+    st.markdown("<div style=\"height:0\"></div>", unsafe_allow_html=True)
     left, right = st.columns([1.62, 1])
     with left:
         with st.container(key="card_cam"):
