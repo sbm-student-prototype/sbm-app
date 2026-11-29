@@ -30,7 +30,7 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            # day arrows: same height as the Today pill beside them, and clearly faded when disabled
            # the two day arrows and the Today pill are one set: same height, border, radius, type
            '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button,[class*="st-key-daynav"] .daypill'
-           '{height:37px!important;min-height:37px!important;border:1px solid #DCE1E8!important;border-radius:10px!important;'
+           '{height:40px!important;min-height:40px!important;border:1px solid #DCE1E8!important;border-radius:10px!important;'
            'background:#fff!important;box-shadow:none!important;font-size:13px!important;font-weight:650!important;'
            'color:#3C4655!important;padding:0 12px!important}'
            '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button{min-width:38px!important;font-size:15px!important;line-height:1}'
@@ -413,7 +413,7 @@ EXTRA_BASE_CSS = """
 .st-key-su_row1 [data-testid=stHorizontalBlock]{flex-direction:column!important;flex-wrap:nowrap!important}
 .st-key-su_row1 [data-testid=stHorizontalBlock]>div{width:100%!important;flex:1 1 100%!important;min-width:100%!important}
 [data-testid=stMainBlockContainer],.block-container{padding:0 14px 30px!important}
-.topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:64px!important;min-height:64px;flex-wrap:nowrap;overflow:hidden}
+.topbar{margin:0 -14px 12px!important;padding:0 12px 0 52px!important;height:64px!important;min-height:64px;flex-wrap:nowrap;overflow:hidden}
 .hsearch{display:none!important}
 .st-key-tb_actions{right:-2px}
 header[data-testid=stHeader]{display:block!important;background:transparent!important;height:0!important}
@@ -502,6 +502,7 @@ html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberat
 header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
 {sidebar}
 [data-testid=stElementContainer]:has(iframe[height="0"]){{display:none!important}}
+[data-testid=stElementContainer]:has(style){{display:none!important}}
 [data-testid=stMainBlockContainer],.block-container{{padding:0 26px 40px!important;max-width:none!important}}
 [data-testid=stSidebar]{{width:236px!important;min-width:236px!important;background:#fff;border-right:1px solid #E5E8EE}}
 /* on a desktop the sidebar is always there: it can never end up collapsed or empty on any page */
@@ -555,7 +556,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 
 [data-testid=stPopoverBody] button{{width:100%;justify-content:flex-start;border:none;background:transparent;font-weight:600;border-radius:10px}}
 /* top bar */
-.topbar{{height:64px!important;max-height:64px;flex-wrap:nowrap;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:-32px -26px 22px}}
+.topbar{{height:64px!important;max-height:64px;flex-wrap:nowrap;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:0 -26px 12px}}
 .topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
 .topright{{display:flex;align-items:center;gap:10px}}
 .hsearch{{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid #E5E8EE;border-radius:999px;padding:8px 13px;width:170px;font-size:12.5px;color:#8A93A3}}
@@ -656,6 +657,17 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{position:fixed!important;left:auto!important;right:16px!important;bottom:18px;z-index:999;width:fit-content!important;max-width:min(620px,calc(100vw - 40px))!important;border-radius:16px!important;border:1px solid #E5E8EE!important;background:#fff!important;padding:12px 16px 14px 20px!important;box-shadow:0 8px 24px rgba(18,22,31,.12);animation:tin .35s ease-out,tout .4s ease-in 25s forwards}}
 [class*="st-key-card_upnote"] [data-testid=stHorizontalBlock],[class*="st-key-card_recnote"] [data-testid=stHorizontalBlock]{{align-items:flex-start!important;gap:8px!important}}
 [class*="st-key-x_upnote"],[class*="st-key-x_recnote"]{{position:absolute!important;top:4px!important;right:4px!important;z-index:6!important;width:auto!important}}
+/* day view header: the back button sits on the left content edge and the four controls share one centerline */
+[class*="st-key-rec_back"],[class*="st-key-rec_back"] [data-testid="stButton"]{{justify-content:flex-start!important;width:100%!important}}
+[class*="st-key-daynav"]{{align-items:center!important}}
+[class*="st-key-daynav"]>[data-testid="stElementContainer"]{{display:flex!important;align-items:flex-start!important;height:40px!important;margin:0!important}}
+[class*="st-key-daynav"]>[data-testid="stElementContainer"]>[data-testid="stMarkdown"]{{margin:0!important;padding:0!important;height:40px!important}}
+[class*="st-key-daynav"] .daypill{{height:40px!important;box-sizing:border-box!important;margin:0!important}}
+[class*="st-key-daynav"]{{flex-wrap:nowrap!important;align-items:flex-start!important}}
+[class*="st-key-rec_back"] button,[class*="st-key-up_head_btns"] button,[class*="st-key-rec_head_btns"] button,[class*="st-key-daynav"] button,[class*="st-key-live_btns"] button{{height:40px!important;min-height:40px!important}}
+/* buttons inside a centered empty-state card sit centered under the text, not at the right edge */
+[class*="st-key-live_btns"]{{justify-content:center!important;margin-top:14px!important}}
+[class*="st-key-live_btns"]>[data-testid="stElementContainer"]{{justify-content:center!important}}
 /* a lone save button sits at the right edge like every other button */
 [class*="st-key-set_child_save"]{{display:flex!important;justify-content:flex-end!important;width:100%!important}}
 [class*="st-key-x_upnote"] button,[class*="st-key-x_recnote"] button{{width:22px!important;height:22px!important;min-height:22px!important;padding:0!important;font-size:12px!important;color:#8A93A3!important;background:transparent!important;border:none!important}}
@@ -1201,20 +1213,21 @@ def page_live(child: dict) -> None:
         with st.container(key="card_cam"):
             st.markdown('<div class="sect">Camera <span class="m">crib camera</span></div>', unsafe_allow_html=True)
             src = child.get("source")
+            pc = palette(child["gender"])
             if src == "webcam":
                 st.camera_input("Webcam", label_visibility="collapsed")
                 st.caption("Stage 1 webcam gives still pictures. Continuous live video comes with the monitoring stage.")
             elif src == "file" and list_uploads(child["id"]):
                 st.video(str(list_uploads(child["id"])[0]["path"]))
             else:
-                st.markdown(f'<div class="camph"><div>{icon("video", 26, "#A99C8C", 1.5)}<div style="font-size:13.5px;font-weight:600;margin-top:10px">Camera preview appears here</div>'
+                st.markdown(f'<div class="camph"><div><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin:0 auto">{icon("video", 20, pc["acc"], 1.8)}</div><div style="font-size:13.5px;font-weight:600;margin-top:10px">Camera preview appears here</div>'
                             '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Start monitoring, or analyse a recorded clip instead</div></div></div>', unsafe_allow_html=True)
     with right:
         with st.container(key="card_mon"):
             pc = palette(child["gender"])
             st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
                         '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
-            with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="live_btns"):
+            with st.container(horizontal=True, horizontal_alignment="center", gap="medium", key="live_btns"):
                 if st.button("Start monitoring", type="primary", key="start_mon"):
                     st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
                 if st.button("Upload a clip", key="live_upload"):
@@ -1331,11 +1344,12 @@ def day_list(ups: list) -> list:
 
 def day_nav(n: int, title: str, sub: str, rel: str) -> None:
     i = st.session_state.get("rec_idx", 0)
-    c = st.columns([1.5, 4.6, 2.9])
-    if c[0].button("‹ All recordings", key="rec_back", use_container_width=True):
+    # the back button gets its own row so it sits on the page's left content edge
+    if st.button("‹ All recordings", key="rec_back"):
         st.session_state.rec_day = None; st.rerun()
-    c[1].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
-    with c[2]:
+    c = st.columns([5.6, 4.4])
+    c[0].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
+    with c[1]:
         # one tight group with the same gap as every other button row on every page
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="daynav"):
             if st.button("‹", key="dn_prev", disabled=i >= n - 1, help="Previous (older) day"):
@@ -1362,7 +1376,7 @@ def page_recorded(child: dict) -> None:
         else:
             dt = datetime.fromisoformat(d[0]); title = f"{dt:%a} {dt.day} {dt:%b %Y}"
         if kind == "demo":
-            rel = "Today" if i == 0 else ("Yesterday" if i == 1 else title)
+            rel = "Today" if i == 0 else ("Yesterday" if i == 1 else f"{dow.title()} {dd}")
         else:
             _dt0 = datetime.fromisoformat(d[0])
             _dd0 = (datetime.now().date() - _dt0.date()).days
@@ -1708,9 +1722,41 @@ def page_ask(child: dict) -> None:
         submit(q, files)
 
 
+SET_SECS = [("child", "Child data", "card_set_child"), ("people", "People", "card_set_people"), ("sounds", "Sounds", "card_set_sounds"),
+            ("ntf", "Notifications", "card_set_ntf"), ("proto", "Prototype & account", "card_set")]
+
+
 def page_settings(u: dict, child: dict) -> None:
+    """Settings. Open with ?settings=sections to preview the side-list layout (the default page is unchanged)."""
+    if st.query_params.get("settings") != "sections":
+        _settings_body(u, child, True)
+        return
     import html as _h
     page_head("Settings", f"Prototype options. Editing child: {_h.escape(child['name'])}.")
+    sec = st.session_state.setdefault("set_sec", "child")
+    css = "".join(f'.st-key-{k}{{display:none!important}}' for sid, _, k in SET_SECS if sid != sec)
+    css += "".join(f'.st-key-secnav_{sid} button{{background:{"var(--tint)" if sid == sec else "transparent"}!important;font-weight:{650 if sid == sec else 500}!important;color:#3C4655!important}}' for sid, _, _ in SET_SECS)
+    css += ('[class*="st-key-secnav_"]{display:block!important;width:100%!important;margin:0!important}'
+            '[class*="st-key-secnav_"] button{width:100%!important;justify-content:flex-start!important;border:none!important;border-radius:10px!important;padding:10px 14px!important;min-height:40px}'
+            '.st-key-secwrap{background:#fff;border:1px solid #E5E8EE;border-radius:16px;padding:8px!important;gap:2px!important}'
+            '.st-key-secwrap [data-testid=stElementContainer]{width:100%}'
+            '[class*="st-key-secnav_"] button>div,[class*="st-key-secnav_"] button p{justify-content:flex-start!important;text-align:left!important;width:100%}')
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    lc, rc = st.columns([1, 3.2])
+    with lc:
+        with st.container(key="secwrap"):
+            for sid, label, _ in SET_SECS:
+                if st.button(label, key=f"secnav_{sid}"):
+                    st.session_state.set_sec = sid
+                    st.rerun()
+    with rc:
+        _settings_body(u, child, False)
+
+
+def _settings_body(u: dict, child: dict, head: bool = True) -> None:
+    import html as _h
+    if head:
+        page_head("Settings", f"Prototype options. Editing child: {_h.escape(child['name'])}.")
     prefs = u.setdefault("prefs", {})
     members = u.setdefault("members", [])
     if "set_gender" not in st.session_state:
@@ -1820,10 +1866,14 @@ def screen_app() -> None:
     # the scroll reset runs after the top bar, so a page change cannot shift the bar's element slot
     # and leave a stale copy of the previous page's bar in the DOM
     _pk = (page, st.session_state.get("rec_day"))
-    if st.session_state.get("_lastpage") != _pk:
-        st.session_state["_lastpage"] = _pk
-        import streamlit.components.v1 as _c
-        _c.html("<script>const m=parent.document.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);</script>", height=0)
+    _changed = st.session_state.get("_lastpage") != _pk
+    st.session_state["_lastpage"] = _pk
+    import streamlit.components.v1 as _c
+    # runs on every rerun (stable element slot): scroll to top on a page change, and drop the empty
+    # zero-height element containers so the space under the top bar is the same 28px on every page
+    _c.html("<script>const d=parent.document;" + ("const m=d.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);" if _changed else "") +
+            "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.getBoundingClientRect().height<1)e.style.display='none';});};"
+            "hide();let n=0;const iv=setInterval(()=>{hide();if(++n>12)clearInterval(iv);},250);</script>", height=0)
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
 
 
