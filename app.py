@@ -48,7 +48,12 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            # dialog clip rows read like every other list row: name left, not centred
            '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"]'
            '{justify-content:flex-start!important;padding-left:14px!important;padding-right:14px!important}'
-           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"] p{text-align:left!important;width:100%!important}'
+           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"]>div'
+           '{justify-content:flex-start!important;width:100%!important}'
+           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"]>div>span'
+           '{justify-content:flex-start!important;width:100%!important;text-align:left!important}'
+           '[data-testid="stDialog"] [data-testid="stBaseButton-secondary"] p'
+           '{text-align:left!important;width:100%!important}'
            '</style>')
 st.set_page_config(page_title="Smart Baby Monitor", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide")
 
