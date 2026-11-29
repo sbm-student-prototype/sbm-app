@@ -959,33 +959,130 @@ def page_recorded(child: dict) -> None:
 
 
 def page_ask(child: dict) -> None:
-    st.markdown(f'<div style="display:flex;justify-content:space-between;align-items:center"><div class="hsub" style="color:#9AA4B4;margin:0">Ask about what was recorded, or attach a file and ask about that.</div>'
-                '<div style="display:inline-flex;background:#EEF0F4;border-radius:10px;padding:3px"><span style="font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)">All</span>'
-                '<span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Live</span><span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Recorded</span></div></div>', unsafe_allow_html=True)
+    import html as _h
+    u = user()
+    first = _h.escape(str(u.get("name", "")).split()[0] or "there")
     pc = palette(child["gender"])
-    st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
-    if demo_on():
-        chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
-                        for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
-        st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
-                    '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
-                    f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
-                    '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
-    for m in st.session_state.get("ask_log", []):
-        st.markdown(f'<div style="display:flex;justify-content:flex-end;margin:10px 0"><div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{m}</div></div>'
-                    '<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
-    with st.bottom:
-        q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True, file_type=VIDEO_TYPES + ["jpg", "jpeg", "png"])
-        st.markdown('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>', unsafe_allow_html=True)
-    if q is not None and hasattr(q, "files"):
-        for f in q.files:
+    helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
+              'Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>')
+    st.markdown('<style>[class*="st-key-ask_sug_"] button{border-radius:999px!important;border:1px solid #E5E8EE!important;background:#fff!important;color:#3C4655!important;font-size:13.5px!important;font-weight:600!important;padding:9px 16px!important}'
+                '[class*="st-key-ask_sug_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
+
+    def attach_chip() -> None:
+        a = st.session_state.get("ask_attach")
+        if not a:
+            return
+        c1, c2 = st.columns([6, 1])
+        c1.markdown(f'<div style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #E5E8EE;border-radius:10px;padding:6px 11px;font-size:12.5px;color:#3C4655;margin-bottom:6px">{icon("film", 13, "#8A93A3", 2.2)}<span>{a}</span></div>', unsafe_allow_html=True)
+        if c2.button("Remove", key="ask_unattach", type="tertiary"):
+            st.session_state.ask_attach = None
+            st.rerun()
+
+    def app_files_popover() -> None:
+        with st.popover("＋", help="Attach a file already in this app", use_container_width=True):
+            st.caption("Attach a file already in this app")
+            d = child_dir(child["id"])
+            files = [p for p in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if p.name != "meta.json"]
+            if not files:
+                st.caption("No files in the app yet. Add one in Uploads.")
+            for p in files:
+                if st.button(p.name, key=f"ask_pick_{p.name}", use_container_width=True):
+                    st.session_state.ask_attach = _h.escape(p.name)
+                    st.rerun()
+
+    def history_popover() -> None:
+        with st.popover("History", use_container_width=True):
+            if st.button("New chat", key="ask_new", use_container_width=True):
+                log = st.session_state.get("ask_log", [])
+                if log:
+                    title = (log[0]["q"] if isinstance(log[0], dict) else log[0])[:40]
+                    st.session_state.setdefault("ask_chats", []).append({"title": title, "msgs": log})
+                st.session_state.ask_log = []
+                st.session_state.ask_attach = None
+                st.rerun()
+            past = st.session_state.get("ask_chats", [])
+            if not past:
+                st.caption("No past chats yet.")
+            for i, c in enumerate(past):
+                if st.button(c["title"], key=f"ask_hist_{i}", use_container_width=True):
+                    cur = st.session_state.get("ask_log", [])
+                    if cur:
+                        t = (cur[0]["q"] if isinstance(cur[0], dict) else cur[0])[:40]
+                        past.append({"title": t, "msgs": cur})
+                    st.session_state.ask_log = past.pop(i)["msgs"]
+                    st.session_state.ask_attach = None
+                    st.rerun()
+
+    hc1, hc2, hc3 = st.columns([5.0, 3.0, 2.0])
+    hc1.markdown('<div class="hsub" style="color:#9AA4B4;margin:0">Ask about what was recorded, or attach a file and ask about that.</div>', unsafe_allow_html=True)
+    hc2.markdown('<div style="display:inline-flex;background:#EEF0F4;border-radius:10px;padding:3px;float:right"><span style="font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)">All</span>'
+                 '<span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Live</span><span style="font-size:12.5px;font-weight:600;color:#5C6675;padding:6px 13px">Recorded</span></div>', unsafe_allow_html=True)
+    with hc3:
+        hs1, hs2 = st.columns(2)
+        with hs1:
+            history_popover()
+        with hs2:
+            app_files_popover()
+
+    def submit(text: str, files) -> None:
+        for f in files or []:
             save_upload(child["id"], f.name, f.getvalue())
-        q = q.text or None
-    if q:
-        import html as _h
-        st.session_state.setdefault("ask_log", []).append(_h.escape(q))
+        entry = {"q": _h.escape(text)}
+        attach = st.session_state.pop("ask_attach", None)
+        if attach:
+            entry["f"] = attach
+        st.session_state.setdefault("ask_log", []).append(entry)
         st.rerun()
 
+    def render_msg(m) -> None:
+        qtext = m["q"] if isinstance(m, dict) else m
+        f = m.get("f") if isinstance(m, dict) else None
+        card = ""
+        if f:
+            card = (f'<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px;margin-bottom:6px">'
+                    f'<div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("calm")}</div>'
+                    f'<div><div style="font-size:13px;font-weight:650">{f}</div><div style="font-size:11.5px;color:#8A93A3">attached file</div></div></div>')
+        st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;margin:10px 0">{card}'
+                    f'<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">{qtext}</div></div>'
+                    '<div style="font-size:14.5px;margin:8px 0 12px">There is nothing recorded to search yet. Ask works on detected events, and event detection arrives in stage 2.</div>', unsafe_allow_html=True)
+
+    msgs = st.session_state.get("ask_log", [])
+    q = None
+    if not msgs:
+        st.markdown('<div style="height:6vh"></div>', unsafe_allow_html=True)
+        with st.columns([1, 1.8, 1])[1]:
+            st.markdown(f'<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 16px">'
+                        f'<img src="data:image/png;base64,{mascot_b64()}" style="height:86px;width:auto">'
+                        f'<div style="font-size:27px;font-weight:750;color:#22304A">Hello, {first}</div>'
+                        f'<div style="font-size:14px;color:#7A8496;text-align:center">Ask about what was recorded, or attach a file and ask about that.</div></div>', unsafe_allow_html=True)
+            attach_chip()
+            q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
+            for s in ("When did he cry?", "What happened at 2:30?", "Was there any movement?"):
+                if st.button(s, key=f"ask_sug_{s}", use_container_width=True):
+                    submit(s, None)
+            st.markdown(helper, unsafe_allow_html=True)
+    else:
+        st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
+        if demo_on():
+            chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
+                            for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
+            st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
+                        '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
+                        f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
+                        '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
+        for m in msgs:
+            render_msg(m)
+        with st.bottom:
+            attach_chip()
+            q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
+            st.markdown(helper, unsafe_allow_html=True)
+
+    files = None
+    if q is not None and hasattr(q, "files"):
+        files = q.files
+        q = q.text or None
+    if q:
+        submit(q, files)
 
 
 def page_settings(u: dict, child: dict) -> None:
