@@ -26,7 +26,18 @@ VIDEO_TYPES = ["mp4", "mov", "m4v", "webm"]
 
 BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-secondary"]'
            '{min-height:2.3rem;padding:.3rem .9rem}[data-testid="stBaseButton-primary"] p,'
-           '[data-testid="stBaseButton-secondary"] p{font-size:13.5px}</style>')
+           '[data-testid="stBaseButton-secondary"] p{font-size:13.5px}'
+           # day arrows: same height as the Today pill beside them, and clearly faded when disabled
+           '[class*="st-key-dn_prev"] button,[class*="st-key-dn_next"] button'
+           '{min-height:37px!important;height:37px!important;padding:0!important;font-size:15px!important;line-height:1}'
+           '[class*="st-key-dn_prev"] button:disabled,[class*="st-key-dn_next"] button:disabled'
+           '{opacity:1!important;background:#F4F6F9!important;border-color:#E9EDF3!important;color:#C2C9D4!important}'
+           '[class*="st-key-dn_prev"] button:disabled p,[class*="st-key-dn_next"] button:disabled p'
+           '{color:#C2C9D4!important}'
+           # the Uploaded tab in the Attach dialog carries the app's primary colour
+           '[data-baseweb="tab-list"] [data-baseweb="tab"]:nth-child(4) p'
+           '{color:#3C5A78!important;font-weight:700!important}'
+           '</style>')
 st.set_page_config(page_title="Smart Baby Monitor", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide")
 
 
@@ -1445,8 +1456,7 @@ def page_ask(child: dict) -> None:
         if demo_on():
             ups = [r[0] for r in DEMO_UPLOADS]
         else:
-            d = child_dir(child["id"])
-            ups = [pp.name for pp in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True) if pp.name != "meta.json"]
+            ups = [u["name"] for u in list_uploads(child["id"])]
         def listing(files, empty, tab):
             files = list(dict.fromkeys(files))
             if not files:
@@ -1464,7 +1474,7 @@ def page_ask(child: dict) -> None:
             listing(ups, "No uploaded files yet. Add one in Uploads.", "up")
 
     def history_popover() -> None:
-        with st.popover("History", use_container_width=True):
+        with st.popover("History", use_container_width=False):
             if st.button("＋  New chat", key="ask_new", type="primary", use_container_width=True):
                 log = st.session_state.get("ask_log", [])
                 if log:
@@ -1522,14 +1532,12 @@ def page_ask(child: dict) -> None:
 
     hc1, hc3 = st.columns([6.4, 3.6])
     with hc3:
-        hs1, hs2 = st.columns([1, 1.7])
-        with hs1:
-            history_popover()
-        with hs2:
-            if st.button("\U0001F4CE Attach", key="ask_attach_btn", use_container_width=True):
+        with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="ask_tools"):
+            if st.button("Attach a clip", key="ask_attach_btn", icon=":material/attach_file:"):
                 st.session_state.ask_attach_open = True
-            if st.session_state.get("ask_attach_open"):
-                attach_dialog()
+            history_popover()
+        if st.session_state.get("ask_attach_open"):
+            attach_dialog()
 
     def submit(text: str, files) -> None:
         for f in files or []:
