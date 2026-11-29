@@ -47,14 +47,15 @@ def hash_pw(password: str, salt: bytes) -> str:
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()
 
 
-def create_user(name: str, email: str, password: str) -> str | None:
+def create_user(name: str, email: str, password: str, relation: str = "") -> str | None:
     users = load_users()
     email = email.strip().lower()
     if email in users:
         return "This email already has an account."
     salt = secrets.token_bytes(16)
     users[email] = {"name": name.strip(), "salt": salt.hex(), "hash": hash_pw(password, salt),
-                    "children": [], "created": datetime.now().isoformat(timespec="seconds")}
+                    "children": [], "relation": relation, "members": [], "prefs": {},
+                    "created": datetime.now().isoformat(timespec="seconds")}
     save_users(users)
     return None
 
@@ -164,6 +165,71 @@ def current_child() -> dict | None:
 
 NAV = [("live", "Live", "video"), ("recorded", "Recorded", "film"), ("uploads", "Uploads", "upload"), ("ask", "Ask", "search")]
 
+EXTRA_BASE_CSS = """
+/* keep sidebar paint in sync with layout (headless browsers can freeze the slide transition) */
+[data-testid=stSidebar]{transition:none!important;margin-left:0!important}
+[data-testid=stSidebar] *{transition:none!important}
+/* spacing between the last input and the form button */
+[data-testid=stForm] [data-testid=stFormSubmitButton]{margin-top:10px}
+/* functional top bar: invisible click targets over the icon row */
+[class*="st-key-tbwrap"]{position:relative}
+.st-key-tb_actions{position:absolute;top:0;right:26px;height:64px;width:auto!important;z-index:900;display:flex;align-items:center}
+.st-key-tb_actions [data-testid=stHorizontalBlock]{gap:10px;flex-wrap:nowrap;align-items:center}
+.st-key-tb_actions [data-testid=stColumn]{padding:0!important;min-width:0!important}
+.st-key-tb_actions [data-testid=stColumn]:nth-child(1){width:68px!important;flex:0 0 68px!important}
+.st-key-tb_actions [data-testid=stColumn]:nth-child(2){width:28px!important;flex:0 0 28px!important}
+.st-key-tb_actions [data-testid=stColumn]:nth-child(n+3):nth-child(-n+5){width:34px!important;flex:0 0 34px!important}
+.st-key-tb_actions [data-testid=stColumn]:nth-child(6){width:32px!important;flex:0 0 32px!important}
+.st-key-tb_actions button{width:100%!important;height:34px!important;min-height:34px!important;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important;cursor:pointer}
+.st-key-tb_actions button:hover{background:rgba(18,22,31,.05)!important;border-radius:50%}
+.st-key-tb_actions button p{display:none}
+.st-key-tb_actions button svg{display:none!important}
+.st-key-tb_actions button [data-testid=stIconMaterial]{display:none!important}
+/* recorded day pill between the step arrows */
+.daypill{display:flex;align-items:center;justify-content:center;height:37px;border:1px solid #E2E8F0;border-radius:999px;background:#fff;font-size:13px;font-weight:650;color:#3C4655}
+.memrow{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:13.5px;color:#3C4655}
+@media (max-width: 768px){
+[data-testid=stMainBlockContainer],.block-container{padding:0 14px 30px!important}
+.topbar{margin:-32px -14px 16px!important;padding:0 12px 0 52px!important;height:auto;min-height:60px;flex-wrap:wrap;row-gap:6px}
+.hsearch{display:none!important}
+.st-key-tb_actions{right:12px}
+header[data-testid=stHeader]{display:block!important;background:transparent!important;height:0!important}
+[data-testid=stToolbar]{display:block!important;position:static!important;right:auto!important}
+[data-testid=stExpandSidebarButton]{display:flex!important;align-items:center;justify-content:center;position:fixed;top:13px;left:10px;z-index:1000002;background:#fff;border:1px solid #E2E8F0;border-radius:10px;width:34px;height:34px;box-shadow:0 2px 8px rgba(18,22,31,.08)}
+[class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{left:14px!important;right:14px!important}
+}
+@media (max-width: 560px){
+.tb-memhide{display:none!important}
+.st-key-tb_actions [data-testid=stColumn]:nth-child(-n+2){display:none!important}
+}
+"""
+
+DARK_CSS = """
+html,body,.stApp{background:#14171C;color:#E4E8EF}
+[data-testid=stSidebar],[data-testid=stSidebarContent]{background:#1B2029;border-color:#2B3340}
+.topbar{background:#1B2029;border-color:#2B3340}
+[class*="st-key-card"],.card{background:#1B2029;border-color:#2B3340}
+.kid{background:#232A36;border-color:#334052}
+.hsearch{background:#232A36;border-color:#334052;color:#9AA6B5}
+.sb-status{background:#232A36;border-color:#334052;color:#C7CFDA}
+.sb-foot{border-color:#2B3340}
+.iconpill,.avatar{background:#232A36;border-color:#3A4454;color:#C7CFDA}
+.members .av{border-color:#1B2029}
+.addp{background:#232A36;border-color:#3A4454;color:#9AA6B5}
+[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input],[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea,[data-testid=stChatInput]{background:#232A36!important;border-color:#3A4454!important;color:#E4E8EF}
+[data-testid=stChatInput] textarea{color:#E4E8EF}
+[data-testid=stBaseButton-secondary]{background:#232A36;border-color:#3A4454;color:#C7CFDA}
+[data-testid=stPopoverBody]{background:#1B2029;border-color:#2B3340}
+.h1,.setup-h,.sb-logo .nm,.kid .t1,.kpi .val,.dayrow .dd,.uprow .nm,.tlrow .nm,.sect,.topbar .crumb b,.daypill{color:#E4E8EF!important}
+[class*="st-key-nav_"] button,[class*="st-key-nav_"] button p{color:#C7CFDA!important}
+.daypill{background:#232A36;border-color:#3A4454}
+.hsub,.setup-s,.sb-logo .nv,.kid .t2,.kpi .note,.topbar .crumb,.dayrow .info .meta,.uprow .mt,.tlrow .meta,.empty .sm{color:#9AA6B5!important}
+.dayrow,.uprow{border-color:#2B3340}
+.tl:before{background:#2B3340}
+.camph,.prevbox{background:#232A36;border-color:#3A4454;color:#9AA6B5}
+[data-testid=stExpandSidebarButton]{background:#1B2029!important;border-color:#3A4454!important}
+"""
+
 
 def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str | None = None, src: str | None = None) -> None:
     acc, dark, tint, line, soft = p["acc"], p["dark"], p["tint"], p["line"], p["soft"]
@@ -190,7 +256,8 @@ def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str |
         src_css += (f'.st-key-src_{key} button{{border:{"2px" if on else "1.5px"} solid {acc if on else "#DDE1E8"};background:{soft if on else "#fff"}}}'
                     f'.st-key-src_{key} button::before{{background:{tint if on else "#F2F4F7"} {uri(ic, dark if on else "#5C6675")} center/20px no-repeat}}'
                     f'.st-key-src_{key} button::after{{{"background:" + acc + " " + uri("check", "#fff", 3) + " center/13px no-repeat;border:none" if on else "border:1.5px solid #C3CBD6;background:#fff"}}}')
-    sidebar = "" if shell else "[data-testid=stSidebar],[data-testid=stSidebarCollapsedControl]{display:none}"
+    sidebar = "" if shell else "[data-testid=stSidebar],[data-testid=stExpandSidebarButton]{display:none}"
+    extra_css = EXTRA_BASE_CSS + (DARK_CSS if st.session_state.get("pref_dark") else "")
     st.markdown(f"""<style>
 :root{{--acc:{acc};--tint:{tint}}}
 html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;color:#12161F}}
@@ -223,7 +290,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .sb-foot{{border-top:1px solid #EDEFF3;padding-top:10px;margin-top:6px}}
 /* child selector card */
 .st-key-kidwrap{{position:relative;margin:0 0 18px}}
-.kid{{display:flex;align-items:center;gap:10px;border:1px solid #DDE1E8;border-radius:12px;padding:9px 10px;background:#fff}}
+.kid{{display:flex;align-items:center;gap:10px;border:1px solid {line};border-radius:12px;padding:9px 10px;background:{tint}}}
 .kid .dotc{{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:0 0 auto}}
 .kid .t1{{font-size:14px;font-weight:650;line-height:1.15}} .kid .t2{{font-size:11.5px;color:#5C6675;margin-top:2px}} .kid .chev{{margin-left:auto}}
 .st-key-kidwrap [data-testid=stPopover]{{position:absolute;inset:0;width:100%}}
@@ -248,10 +315,10 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
 .topright{{display:flex;align-items:center;gap:10px}}
 .hsearch{{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid #E5E8EE;border-radius:999px;padding:8px 13px;width:170px;font-size:12.5px;color:#8A93A3}}
-.members{{display:flex;align-items:center}}
-.members .av{{width:28px;height:28px;border-radius:50%;background:{tint};color:{dark};border:2px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-8px}}
+.members{{display:flex;align-items:center;width:68px;flex:0 0 auto}}
+.members .av{{width:28px;height:28px;border-radius:50%;background:{tint};color:{dark};border:2px solid #fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:-8px;flex:0 0 auto}}
 .members .av:first-child{{margin-left:0}}
-.members .addp{{width:28px;height:28px;border-radius:50%;border:1px dashed #C3CBD6;background:#fff;color:#5C6675;margin-left:7px;display:flex;align-items:center;justify-content:center}}
+.addp{{width:28px;height:28px;border-radius:50%;border:1px dashed #C3CBD6;background:#fff;color:#5C6675;display:flex;align-items:center;justify-content:center;flex:0 0 auto}}
 .iconpill{{width:34px;height:34px;border-radius:50%;background:#fff;border:1px solid #DDE1E8;display:flex;align-items:center;justify-content:center;position:relative;flex:0 0 auto}}
 .iconpill .dot{{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:#D64545;border:1.5px solid #fff}}
 .avatar{{width:32px;height:32px;border-radius:50%;background:{tint};color:{dark};font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;border:1px solid {line};flex:0 0 auto}}
@@ -291,10 +358,10 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stBaseButton-primary],[data-testid=stBaseButton-primaryFormSubmit]{{background:{acc};border-color:{acc};color:#fff;border-radius:11px;font-weight:650;min-height:44px}}
 [data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{background:{acc};filter:brightness(.92);border-color:{acc};color:#fff}}
 [data-testid=stBaseButton-secondary],[data-testid=stBaseButton-secondaryFormSubmit]{{border-radius:11px;font-weight:600;border:1px solid #DDE1E8;background:#fff;color:#3C4655;min-height:44px}}
-[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input]{{border-radius:11px!important;background:#fff!important}}
-[data-baseweb=input],[data-baseweb=textarea]{{border:1px solid #DDE1E8!important}}
-[data-testid=stTextInput] [data-baseweb=base-input],[data-testid=stNumberInput] [data-baseweb=base-input],[data-testid=stTextArea] [data-baseweb=textarea]{{border:1px solid #DDE1E8!important;border-radius:10px!important;background:#fff!important}}
-[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea{{border:1px solid #DDE1E8!important;border-radius:10px!important;background:#fff!important}}
+[data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input]{{border-radius:11px!important;background:#FDFDFD!important}}
+[data-baseweb=input],[data-baseweb=textarea]{{border:1px solid #E2E8F0!important}}
+[data-testid=stTextInput] [data-baseweb=base-input],[data-testid=stNumberInput] [data-baseweb=base-input],[data-testid=stTextArea] [data-baseweb=textarea]{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important}}
+[data-testid=stTextInputRootElement],[data-testid=stNumberInputContainer],[data-testid=stTextAreaRootElement],[data-testid=stTextArea] textarea{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important}}
 [data-testid=stTextInput] label p,[data-testid=stNumberInput] label p,[data-testid=stTextArea] label p{{font-size:12.5px;font-weight:650;color:#3C4655}}
 [data-testid=stFileUploaderDropzone]{{border:1.5px dashed #C9D0DA;border-radius:12px;background:#FBFCFD}}
 /* option cards (boy/girl, camera sources) are buttons styled as cards */
@@ -307,14 +374,14 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [class*="st-key-pick_"] button p,[class*="st-key-src_"] button p{{font-size:12px;color:#5C6675;line-height:1.35;text-align:left}}
 [class*="st-key-pick_"] button p strong,[class*="st-key-src_"] button p strong{{font-size:14.5px;color:#12161F;font-weight:650}}
 {pick_css}{src_css}
-.st-key-unit [role=radiogroup]{{background:#EEF0F4;border-radius:10px;padding:3px;display:inline-flex;gap:0}}
-.st-key-unit label{{padding:5px 13px;border-radius:8px;margin:0}} .st-key-unit label>div:first-child,.st-key-unit [data-testid=stRadioOption]>div>div:first-child{{display:none}}
-.st-key-unit label:has(input:checked){{background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)}}
-.st-key-unit label p{{font-size:12.5px;font-weight:600;color:#5C6675}} .st-key-unit label:has(input:checked) p{{color:#12161F}}
+[class*="st-key-unit"] [role=radiogroup]{{background:#EEF0F4;border-radius:10px;padding:3px;display:inline-flex;gap:0}}
+[class*="st-key-unit"] label{{padding:5px 13px;border-radius:8px;margin:0}} [class*="st-key-unit"] label>div:first-child,[class*="st-key-unit"] [data-testid=stRadioOption]>div>div:first-child{{display:none}}
+[class*="st-key-unit"] label:has(input:checked){{background:#fff;box-shadow:0 1px 2px rgba(18,22,31,.08)}}
+[class*="st-key-unit"] label p{{font-size:12.5px;font-weight:600;color:#5C6675}} [class*="st-key-unit"] label:has(input:checked) p{{color:#12161F}}
 /* ask input */
 [data-testid=InputInstructions],[data-testid=stTextInput] [data-testid=InputInstructions]{{display:none!important}}
 [data-testid=stChatInput],[data-testid=stChatInput]>div{{border-radius:28px!important}}
-[data-testid=stChatInput]{{border:1px solid #DDE1E8!important;background:#fff!important;box-shadow:0 2px 8px rgba(18,22,31,.05)}}
+[data-testid=stChatInput]{{border:1px solid #E2E8F0!important;background:#FDFDFD!important;box-shadow:0 2px 8px rgba(18,22,31,.05)}}
 [data-testid=stChatInput] textarea{{font-size:14.5px}}
 [data-testid=stChatInput] button{{background:{acc}!important;color:#fff!important;border-radius:9px!important}}
 [data-testid=stBottom],[data-testid=stBottomBlockContainer]{{background:transparent!important}}
@@ -332,6 +399,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 @keyframes tout{{to{{transform:translateY(100%);opacity:0;visibility:hidden}}}}
 .ferr{{display:flex;gap:6px;align-items:center;color:#D64545;font-size:12.5px;margin:-8px 0 10px}}
 .disc{{font-size:11.5px;color:#6B7585;text-align:center;margin-top:14px}}
+{extra_css}
 </style>""", unsafe_allow_html=True)
 
 
@@ -355,6 +423,11 @@ def mascot_b64() -> str:
     return base64.b64encode(p.read_bytes()).decode() if p.exists() else logo_b64()
 
 
+def cat_listen_b64() -> str:
+    p = Path(__file__).parent / "assets" / "cat_listen.png"
+    return base64.b64encode(p.read_bytes()).decode() if p.exists() else mascot_b64()
+
+
 def note_card(key: str, text: str) -> None:
     if st.session_state.get("dis_" + key):
         return
@@ -373,14 +446,75 @@ def go(page: str) -> None:
 
 
 def topbar(crumb: str) -> None:
+    import html as _h
+    u = user()
+    prefs = u.setdefault("prefs", {})
+    members = u.setdefault("members", [])
+    dark = bool(prefs.get("dark"))
+    muted = bool(prefs.get("muted"))
     sp = icon("search", 15, "#8A93A3")
-    st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
+    people = [{"name": u["name"]}] + list(members)
+    avs = "".join(f'<span class="av">{_h.escape((m.get("name") or "?")[:1].upper())}</span>' for m in people[:3])
+    with st.container(key="tbwrap"):
+        st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
 <div class="topright"><div class="hsearch">{sp}<span>Search events</span></div>
-<div class="members"><span class="av">B</span><span class="av">M</span><span class="av">A</span><span class="addp">{icon("plus", 14, "#5C6675", 2.2)}</span></div>
+<span class="tb-memhide members">{avs}</span>
+<span class="tb-memhide addp">{icon("plus", 14, "#5C6675", 2.2)}</span>
 <span class="iconpill">{icon("bell", 16, "#3C4655", 1.7)}<i class="dot"></i></span>
-<span class="iconpill">{icon("moon", 16, "#3C4655", 1.7)}</span>
-<span class="iconpill">{icon("volume-2", 16, "#3C4655", 1.7)}</span>
-<div class="avatar">{(user()["name"][:1] or "B").upper()}</div></div></div>''', unsafe_allow_html=True)
+<span class="iconpill">{icon("sun" if dark else "moon", 16, "#3C4655", 1.7)}</span>
+<span class="iconpill">{icon("volume-x" if muted else "volume-2", 16, "#3C4655", 1.7)}</span>
+<div class="avatar">{_h.escape((u["name"][:1] or "B").upper())}</div></div></div>''', unsafe_allow_html=True)
+        with st.container(key="tb_actions"):
+            c = st.columns(6, gap="small")
+            with c[0]:
+                with st.popover(" ", help="Members"):
+                    st.caption("People with access")
+                    rel = u.get("relation")
+                    st.markdown(f"**{_h.escape(u['name'])}** (you)" + (f" · {rel}" if rel else ""))
+                    for m in members:
+                        st.markdown(f"**{_h.escape(m['name'])}** · {m.get('relation', '')}")
+                    if not members:
+                        st.caption("Only you so far. Add people with + or in Settings.")
+            with c[1]:
+                with st.popover(" ", help="Add a member"):
+                    st.caption("Add a member")
+                    nm_i = st.text_input("Name", placeholder="e.g. Grandma", key="tb_inv_name")
+                    rl_i = st.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="tb_inv_rel")
+                    if st.button("Add member", key="tb_inv_go", type="primary", use_container_width=True):
+                        if nm_i.strip() and rl_i:
+                            members.append({"name": nm_i.strip(), "relation": rl_i})
+                            save_user(u)
+                            st.toast("Member added.")
+                            st.rerun()
+                        else:
+                            st.toast("Fill in name and relation.")
+                    st.caption("Invite emails are not sent in stage 1.")
+            with c[2]:
+                with st.popover(" ", help="Notifications"):
+                    st.caption("Notifications")
+                    if demo_on():
+                        st.markdown("**Crying detected** · 2:30 PM (demo)")
+                        st.markdown("**Movement alert** · 4:05 PM (demo)")
+                        st.caption("Demo items. Real alerts arrive in stage 2.")
+                    else:
+                        st.caption("No notifications yet. Cry and movement alerts arrive in stage 2.")
+            if c[3].button(" ", key="tb_moon", help="Light mode" if dark else "Dark mode"):
+                prefs["dark"] = not dark
+                save_user(u)
+                st.rerun()
+            if c[4].button(" ", key="tb_mute", help="Unmute sounds" if muted else "Mute sounds"):
+                prefs["muted"] = not muted
+                save_user(u)
+                st.rerun()
+            with c[5]:
+                with st.popover(" ", help="Account"):
+                    st.markdown(f"**{_h.escape(u['name'])}**")
+                    st.caption(st.session_state.email + (f" · {u.get('relation')}" if u.get("relation") else ""))
+                    if st.button("Settings", key="tb_acc_set", use_container_width=True):
+                        go("settings")
+                    if st.button("Sign out", key="tb_acc_out", use_container_width=True):
+                        st.session_state.clear()
+                        st.rerun()
 
 
 def page_head(title: str, sub: str, actions: list | None = None) -> None:
@@ -443,8 +577,10 @@ def screen_auth() -> None:
                     fld_err("su_name", name)
                     email = st.text_input("Email", placeholder="name@example.com", key="su_email")
                     fld_err("su_email", email)
-                    pw = st.text_input("Password", type="password", key="su_pw", help="At least 8 characters.")
+                    pw = st.text_input("Password", type="password", key="su_pw", placeholder="At least 8 characters", help="At least 8 characters.")
                     fld_err("su_pw", pw)
+                    rel = st.selectbox("Who are you to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="su_rel")
+                    fld_err("su_rel", rel)
                     snote("users", "You can invite members later.")
                     go_ = st.form_submit_button("Create account", type="primary", use_container_width=True)
                 if go_:
@@ -459,10 +595,12 @@ def screen_auth() -> None:
                         e["su_pw"] = "Please fill in a password."
                     elif len(pw) < 8:
                         e["su_pw"] = "The password needs at least 8 characters."
+                    if not rel:
+                        e["su_rel"] = "Please choose one."
                     if e:
                         set_errs(e)
                     else:
-                        err = create_user(name, email, pw)
+                        err = create_user(name, email, pw, rel)
                         if err:
                             set_errs({"su_email": err})
                         else:
@@ -477,9 +615,9 @@ def screen_auth() -> None:
             else:
                 st.markdown('<div class="setup-h">Sign in</div><div class="setup-s">Welcome back.</div>', unsafe_allow_html=True)
                 with st.form("signin", border=False):
-                    email = st.text_input("Email", key="si_email")
+                    email = st.text_input("Email", placeholder="name@example.com", key="si_email")
                     fld_err("si_email", email)
-                    pw = st.text_input("Password", type="password", key="si_pw")
+                    pw = st.text_input("Password", type="password", key="si_pw", placeholder="Your password")
                     fld_err("si_pw", pw)
                     go_ = st.form_submit_button("Sign in", type="primary", use_container_width=True)
                 if go_:
@@ -523,10 +661,10 @@ def screen_profile() -> None:
                 unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
             st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
             b1, b2 = st.columns(2)
-            if b1.button("**Boy**  \nNavy accent", key="pick_boy", use_container_width=True):
+            if b1.button("**Boy**", key="pick_boy", use_container_width=True):
                 st.session_state.pf_gender = "boy"
                 st.rerun()
-            if b2.button("**Girl**  \nSoft pink accent", key="pick_girl", use_container_width=True):
+            if b2.button("**Girl**", key="pick_girl", use_container_width=True):
                 st.session_state.pf_gender = "girl"
                 st.rerun()
             allergy = st.text_area("Allergy note (optional)", placeholder="e.g. Egg allergy, per the doctor", height=90, key="pf_allergy")
@@ -631,6 +769,14 @@ def add_child_dialog() -> None:
     step = st.session_state.get("ac_step", 1)
     g = st.session_state.setdefault("ac_gender", "boy")
     acc = palette(g)["acc"]
+    dlg_css = ""
+    for _k in ("boy", "girl"):
+        _pp = palette(_k)
+        _on = g == _k
+        dlg_css += (f'.st-key-pick_ac{_k} button{{border:{"2px" if _on else "1.5px"} solid {_pp["acc"] if _on else "#DDE1E8"};background:{_pp["tint"] if _on else "#fff"}}}'
+                    f'.st-key-pick_ac{_k} button::before{{background:{_pp["acc"]} {uri("baby", "#fff")} center/20px no-repeat}}'
+                    f'.st-key-pick_ac{_k} button::after{{{"background:" + _pp["acc"] + " " + uri("check", "#fff", 3) + " center/13px no-repeat;border:none" if _on else "border:1.5px solid #C3CBD6;background:#fff"}}}')
+    st.markdown(f'<style>{dlg_css}[data-testid=stDialog] [data-testid=stBaseButton-primary],[data-testid=stDialog] [data-testid=stBaseButton-primary]:hover{{background:{acc};border-color:{acc}}}</style>', unsafe_allow_html=True)
     bars = "".join(f'<i style="background:{acc if i < step else "#E1E5EB"}"></i>' for i in range(2))
     st.markdown(f'<div class="steps">{bars}</div><div class="stepl">Step {step} of 2</div>', unsafe_allow_html=True)
     if step == 1:
@@ -644,9 +790,9 @@ def add_child_dialog() -> None:
             unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="unit")
         st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
         b1, b2 = st.columns(2)
-        if b1.button(("✓ " if g == "boy" else "") + "Boy · Navy accent", key="ac_boy", use_container_width=True, type="primary" if g == "boy" else "secondary"):
+        if b1.button("**Boy**", key="pick_acboy", use_container_width=True):
             st.session_state.ac_gender = "boy"; st.rerun(scope="fragment")
-        if b2.button(("✓ " if g == "girl" else "") + "Girl · Soft pink accent", key="ac_girl", use_container_width=True, type="primary" if g == "girl" else "secondary"):
+        if b2.button("**Girl**", key="pick_acgirl", use_container_width=True):
             st.session_state.ac_gender = "girl"; st.rerun(scope="fragment")
         allergy = st.text_area("Allergy note (optional)", placeholder="e.g. Egg allergy, per the doctor", height=80, key="ac_allergy")
         snote("info", "Written note only, the app does not detect allergies.")
@@ -729,7 +875,7 @@ def sidebar(u: dict, child: dict, page: str) -> None:
         for key, label, _ in NAV:
             if st.button(label, key=f"nav_{key}", use_container_width=True):
                 go(key)
-        st.markdown('<div style="height:54vh"></div>', unsafe_allow_html=True)
+        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
         st.markdown('<div class="sb-foot"><div class="sb-status"><i style="background:#D64545"></i><span>Monitoring stopped</span></div></div>', unsafe_allow_html=True)
         if st.button("Settings", key="nav_settings", use_container_width=True):
             go("settings")
@@ -849,18 +995,17 @@ def day_list(ups: list) -> list:
     return [("real", (k, v)) for k, v in sorted(days.items(), reverse=True)]
 
 
-def day_nav(n: int, title: str, sub: str) -> None:
+def day_nav(n: int, title: str, sub: str, rel: str) -> None:
     i = st.session_state.get("rec_idx", 0)
-    c = st.columns([1.5, 5.2, 0.55, 0.55, 1.1, 1.25])
+    c = st.columns([1.5, 4.9, 0.55, 1.15, 0.55, 1.25])
     if c[0].button("‹ All recordings", key="rec_back", use_container_width=True):
         st.session_state.rec_day = None; st.rerun()
     c[1].markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
     if c[2].button("‹", key="dn_prev", disabled=i >= n - 1, use_container_width=True, help="Previous (older) day"):
         st.session_state.rec_idx = i + 1; st.rerun()
-    if c[3].button("›", key="dn_next", disabled=i <= 0, use_container_width=True, help="Next (newer) day"):
+    c[3].markdown(f'<div class="daypill">{rel}</div>', unsafe_allow_html=True)
+    if c[4].button("›", key="dn_next", disabled=i <= 0, use_container_width=True, help="Next (newer) day"):
         st.session_state.rec_idx = i - 1; st.rerun()
-    if c[4].button("Today", key="dn_today", use_container_width=True):
-        st.session_state.rec_idx = 0; st.rerun()
     if c[5].button("Add a clip", key="dn_add", type="primary", use_container_width=True):
         add_clip_dialog(child_g)
 
@@ -879,7 +1024,13 @@ def page_recorded(child: dict) -> None:
             title = f"{dow} {dd}"
         else:
             dt = datetime.fromisoformat(d[0]); title = f"{dt:%a} {dt.day} {dt:%b %Y}"
-        day_nav(len(dl), title + demo_badge(), f"{i+1} of {len(dl)} days. Recorded events never mix with Live.")
+        if kind == "demo":
+            rel = "Today" if i == 0 else ("Yesterday" if i == 1 else title)
+        else:
+            _dt0 = datetime.fromisoformat(d[0])
+            _dd0 = (datetime.now().date() - _dt0.date()).days
+            rel = "Today" if _dd0 == 0 else ("Yesterday" if _dd0 == 1 else title)
+        day_nav(len(dl), title + demo_badge(), f"{i+1} of {len(dl)} days. Recorded events never mix with Live.", rel)
         left, right = st.columns([1.75, 1])
         with left:
             with st.container(key="card_tl"):
@@ -965,8 +1116,8 @@ def page_ask(child: dict) -> None:
     pc = palette(child["gender"])
     helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
               'Placeholder in stage 1. Video, photo or any file you attach would be copied into Uploads as a read-only original.</div>')
-    st.markdown('<style>[class*="st-key-ask_sug_"] button{border-radius:999px!important;border:1px solid #E5E8EE!important;background:#fff!important;color:#3C4655!important;font-size:13.5px!important;font-weight:600!important;padding:9px 16px!important}'
-                '[class*="st-key-ask_sug_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
+    st.markdown('<style>[class*="st-key-chip_"] button{border-radius:999px!important;border:1px solid #E2E8F0!important;background:#fff!important;color:#3C4655!important;font-size:13px!important;font-weight:600!important;padding:8px 16px!important;white-space:nowrap}'
+                '[class*="st-key-chip_"] button p{white-space:nowrap}[class*="st-key-chip_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
 
     def attach_chip() -> None:
         a = st.session_state.get("ask_attach")
@@ -1052,14 +1203,16 @@ def page_ask(child: dict) -> None:
         st.markdown('<div style="height:6vh"></div>', unsafe_allow_html=True)
         with st.columns([1, 1.8, 1])[1]:
             st.markdown(f'<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 16px">'
-                        f'<img src="data:image/png;base64,{mascot_b64()}" style="height:86px;width:auto">'
+                        f'<img src="data:image/png;base64,{cat_listen_b64()}" style="height:100px;width:auto">'
                         f'<div style="font-size:27px;font-weight:750;color:#22304A">Hello, {first}</div>'
                         f'<div style="font-size:14px;color:#7A8496;text-align:center">Ask about what was recorded, or attach a file and ask about that.</div></div>', unsafe_allow_html=True)
             attach_chip()
             q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
-            for s in ("When did he cry?", "What happened at 2:30?", "Was there any movement?"):
-                if st.button(s, key=f"ask_sug_{s}", use_container_width=True):
-                    submit(s, None)
+            sugc = st.columns([16, 22, 23], gap="small")
+            for si, (col, s) in enumerate(zip(sugc, ("When did he cry?", "What happened at 2:30?", "Was there any movement?"))):
+                with col:
+                    if st.button(s, key=f"chip_{si}", use_container_width=True):
+                        submit(s, None)
             st.markdown(helper, unsafe_allow_html=True)
     else:
         st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
@@ -1086,11 +1239,95 @@ def page_ask(child: dict) -> None:
 
 
 def page_settings(u: dict, child: dict) -> None:
-    page_head("Settings", "Prototype options.")
+    import html as _h
+    page_head("Settings", f"Prototype options. Editing child: {_h.escape(child['name'])}.")
+    prefs = u.setdefault("prefs", {})
+    members = u.setdefault("members", [])
+    if "set_gender" not in st.session_state:
+        st.session_state.set_gender = child["gender"]
+
+    with st.container(key="card_set_child"):
+        st.markdown('<div class="sect">Child data</div>', unsafe_allow_html=True)
+        nm = st.text_input("Child's name", value=child["name"], key="set_name")
+        c1, c2 = st.columns([1, 1.6])
+        age = c1.number_input("Age", min_value=0, max_value=60, value=int(child.get("age", 0)), step=1, key="set_age")
+        with c2:
+            st.markdown('<div style="height:29px"></div>', unsafe_allow_html=True)
+            unit = st.radio("Unit", ["months", "years"], horizontal=True, label_visibility="collapsed", key="set_unit")
+        st.markdown('<div style="font-size:12.5px;font-weight:650;color:#3C4655;margin:4px 0 6px">Boy or girl</div>', unsafe_allow_html=True)
+        b1, b2 = st.columns(2)
+        if b1.button("**Boy**", key="pick_boy", use_container_width=True):
+            st.session_state.set_gender = "boy"
+            st.rerun()
+        if b2.button("**Girl**", key="pick_girl", use_container_width=True):
+            st.session_state.set_gender = "girl"
+            st.rerun()
+        if st.button("Save child details", type="primary", key="set_child_save"):
+            child["name"] = nm.strip() or child["name"]
+            child["age"] = int(age)
+            child["unit"] = unit
+            child["gender"] = st.session_state.pop("set_gender")
+            save_user(u)
+            st.toast("Child details saved.")
+            st.rerun()
+
+    with st.container(key="card_set_people"):
+        st.markdown('<div class="sect">People</div><div class="hsub" style="margin-bottom:10px">Who shares this account with you. Invite emails are not sent in stage 1.</div>', unsafe_allow_html=True)
+        rel = u.get("relation")
+        st.markdown(f'<div class="memrow"><b>{_h.escape(u["name"])}</b> (you){(" · " + rel) if rel else ""}</div>', unsafe_allow_html=True)
+        for mi, m in enumerate(list(members)):
+            r1, r2 = st.columns([5, 1.4], vertical_alignment="center")
+            r1.markdown(f'<div class="memrow"><b>{_h.escape(m["name"])}</b> · {m.get("relation", "")}</div>', unsafe_allow_html=True)
+            if r2.button("Remove", key=f"mem_rm_{mi}", type="tertiary"):
+                members.pop(mi)
+                save_user(u)
+                st.toast("Person removed.")
+                st.rerun()
+        with st.form("set_add_member", border=False):
+            f1, f2 = st.columns(2)
+            nm2 = f1.text_input("Name", placeholder="e.g. Grandma", key="set_m_name")
+            rl2 = f2.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="set_m_rel")
+            if st.form_submit_button("Add person", type="primary", use_container_width=True):
+                if nm2.strip() and rl2:
+                    members.append({"name": nm2.strip(), "relation": rl2})
+                    save_user(u)
+                    st.toast("Person added.")
+                    st.rerun()
+                else:
+                    st.toast("Fill in name and relation.")
+
+    with st.container(key="card_set_sounds"):
+        st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). These choices are saved now.</div>', unsafe_allow_html=True)
+        s1 = st.toggle("Cry alert sound", value=bool(prefs.get("snd_cry", True)), key="set_snd_cry")
+        s2 = st.toggle("Movement alert sound", value=bool(prefs.get("snd_move", True)), key="set_snd_move")
+        s3 = st.toggle("Mute all sounds", value=bool(prefs.get("muted")), key="set_muted")
+        if (s1, s2, s3) != (bool(prefs.get("snd_cry", True)), bool(prefs.get("snd_move", True)), bool(prefs.get("muted"))):
+            prefs["snd_cry"], prefs["snd_move"], prefs["muted"] = s1, s2, s3
+            save_user(u)
+            st.toast("Sound settings saved.")
+            st.rerun()
+
+    with st.container(key="card_set_ntf"):
+        st.markdown('<div class="sect">Notifications</div><div class="hsub" style="margin-bottom:10px">Delivered in stage 2. The bell in the top bar lists them; demo items appear while demo mode is on.</div>', unsafe_allow_html=True)
+        n1 = st.toggle("Cry alerts", value=bool(prefs.get("ntf_cry", True)), key="set_ntf_cry")
+        n2 = st.toggle("Movement alerts", value=bool(prefs.get("ntf_move", True)), key="set_ntf_move")
+        n3 = st.toggle("Daily summary", value=bool(prefs.get("ntf_daily")), key="set_ntf_daily")
+        if (n1, n2, n3) != (bool(prefs.get("ntf_cry", True)), bool(prefs.get("ntf_move", True)), bool(prefs.get("ntf_daily"))):
+            prefs["ntf_cry"], prefs["ntf_move"], prefs["ntf_daily"] = n1, n2, n3
+            save_user(u)
+            st.toast("Notification settings saved.")
+            st.rerun()
+
     with st.container(key="card_set"):
+        st.markdown('<div class="sect">Prototype &amp; account</div>', unsafe_allow_html=True)
         st.toggle("Show demo data (clearly labelled, for comparing screens)", value=bool(st.session_state.get("demo_p")), key="demo_w", on_change=lambda: st.session_state.__setitem__("demo_p", st.session_state.get("demo_w")))
-        st.markdown('<div style="font-size:12px;color:#7A8496;margin:4px 0 14px">Demo data is made up. No detection runs in stage 1.</div>', unsafe_allow_html=True)
-        st.markdown(f'<div style="font-size:13px;color:#3C4655;margin-bottom:12px">Signed in as <b>{u["name"]}</b> ({st.session_state.email})</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12px;color:#7A8496;margin:4px 0 10px">Demo data is made up. No detection runs in stage 1.</div>', unsafe_allow_html=True)
+        d1 = st.toggle("Dark mode", value=bool(prefs.get("dark")), key="set_dark")
+        if d1 != bool(prefs.get("dark")):
+            prefs["dark"] = d1
+            save_user(u)
+            st.rerun()
+        st.markdown(f'<div style="font-size:13px;color:#3C4655;margin:10px 0 12px">Signed in as <b>{_h.escape(u["name"])}</b> ({st.session_state.email})</div>', unsafe_allow_html=True)
         if st.button("Sign out", key="signout"):
             st.session_state.clear()
             st.rerun()
@@ -1101,7 +1338,13 @@ def screen_app() -> None:
     u = user()
     child = current_child()
     page = st.session_state.get("page", "live")
-    inject_css(palette(child["gender"]), page=page)
+    st.session_state["pref_dark"] = bool(u.get("prefs", {}).get("dark"))
+    pick = None
+    if st.session_state.get("ac_step"):
+        pick = st.session_state.get("ac_gender")
+    elif page == "settings":
+        pick = st.session_state.get("set_gender") or child["gender"]
+    inject_css(palette(child["gender"]), page=page, pick=pick)
     sidebar(u, child, page)
     _pk = (page, st.session_state.get("rec_day"))
     if st.session_state.get("_lastpage") != _pk:
