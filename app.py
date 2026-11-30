@@ -864,7 +864,8 @@ def topbar(crumb: str) -> None:
                         st.rerun()
 
 
-def page_head(title: str, sub: str, actions: list | None = None) -> None:
+def page_head(title: str, sub: str = "", actions: list | None = None) -> None:
+    sub = ""  # no explanatory line under page titles
     if not actions:
         st.markdown(f'<div class="h1">{title}</div><div class="hsub">{sub}</div>', unsafe_allow_html=True)
         return
@@ -1312,7 +1313,7 @@ def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = 
 
 def page_uploads(child: dict) -> None:
     uh = st.columns([8, 2.6])
-    uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub">Every clip exactly as it was uploaded. The files are never edited or deleted; only the events read from them can change.</div>', unsafe_allow_html=True)
+    uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub"></div>', unsafe_allow_html=True)
     with uh[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="up_head_btns"):
             if st.button("Choose folder", key="hd_folder"):
@@ -1518,7 +1519,7 @@ def page_recorded(child: dict) -> None:
                 st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
         return
     hc = st.columns([6, 3.6])
-    hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub">Everything saved so far, newest day first. Open a day to see its timeline.</div>', unsafe_allow_html=True)
+    hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub"></div>', unsafe_allow_html=True)
     with hc[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="rec_head_btns"):
             _ri = int(st.session_state.get("rec_idx", 0))
@@ -1588,8 +1589,6 @@ def page_ask(child: dict) -> None:
     first = _h.escape(str(u.get("name", "")).split()[0] or "there")
     pc = palette(child["gender"])
     page_head("Ask", "Ask about the clips and events saved for " + _h.escape(child["name"]) + ".")
-    helper = ('<div style="font-size:12px;color:#9AA4B4;text-align:left;margin:4px 0 6px">'
-              'Ask answers from the events the app reads out of your uploaded clips. An attached file is copied into Uploads as a read-only original. Detection can make mistakes, so check the clip.</div>')
     st.markdown('<style>[class*="st-key-chip_"] button{border-radius:999px!important;border:1px solid #E2E8F0!important;background:#fff!important;color:#3C4655!important;font-size:13px!important;font-weight:600!important;padding:8px 16px!important;white-space:nowrap}'
                 '[class*="st-key-chip_"] button p{white-space:nowrap}[class*="st-key-chip_"] button:hover{border-color:#C9D2DE!important;background:#F7F8FA!important}</style>', unsafe_allow_html=True)
 
@@ -1757,7 +1756,6 @@ def page_ask(child: dict) -> None:
                 for si, s in enumerate(("When did he cry?", "What happened at 2:30?", "Was there any movement?")):
                     if st.button(s, key=f"chip_{si}"):
                         submit(s, None)
-            st.markdown(helper, unsafe_allow_html=True)
     else:
         with st.columns(ASK_W)[1]:
             st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
@@ -1784,8 +1782,7 @@ def page_ask(child: dict) -> None:
             with st.columns(ASK_W)[1]:
                 attach_chip()
                 q = st.chat_input("Ask about what was recorded", accept_file=True)
-                st.markdown(helper, unsafe_allow_html=True)
-
+    
     files = None
     if q is not None and hasattr(q, "files"):
         files = q.files
@@ -1949,6 +1946,7 @@ def screen_app() -> None:
     # zero-height element containers so the space under the top bar is the same 28px on every page
     _c.html("<script>const d=parent.document;" + ("const m=d.querySelector('[data-testid=stMain]');if(m)m.scrollTo(0,0);" if _changed else "") +
             "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.dataset.sbmh){e.style.display='';delete e.dataset.sbmh;}});d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.offsetParent!==null&&e.getBoundingClientRect().height<1&&e.innerText.trim()===''){e.style.display='none';e.dataset.sbmh='1';}});};"
+            "if(!parent.__sbmsel){parent.__sbmsel=1;parent.eval(\"document.addEventListener('focusin',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&t.getAttribute('aria-label')==='Rename chat'){setTimeout(function(){t.select();},0);}});\");}"
             "hide();let n=0;const iv=setInterval(()=>{hide();if(++n>12)clearInterval(iv);},250);</script>", height=0)
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
 
