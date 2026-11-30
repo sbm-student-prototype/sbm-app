@@ -716,9 +716,14 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stBaseButton-primary]:disabled{{background:color-mix(in srgb,{acc} 40%,#fff)!important;border-color:color-mix(in srgb,{acc} 40%,#fff)!important;color:#fff!important;opacity:1!important}}
 [data-testid=stBaseButton-secondary]:hover{{background:#F4F6F9!important;border-color:#C9D2DE!important;color:#3C4655!important}}
 [data-testid=stBaseButton-secondary]:disabled{{background:#F4F6F9!important;border-color:#E5E8EE!important;color:#9AA4B4!important;opacity:1!important}}
-[data-testid=stBaseButton-tertiary]{{color:#3C4655}}
-[data-testid=stBaseButton-tertiary]:hover{{background:#EDF1F6!important;color:#3C4655!important}}
-[data-testid=stBaseButton-tertiary]:disabled{{color:#B6BDC9!important;opacity:1!important}}
+[data-testid=stBaseButton-tertiary]{{color:{acc}!important;background:transparent!important}}
+[data-testid=stBaseButton-tertiary] p{{color:inherit!important}}
+.st-key-hd_folder button,.st-key-live_upload button,.st-key-ac_cancel button,[class*="st-key-ask_ren_no_"] button{{background:{"#E3EAF2" if acc == NAVY else "#F6E1EA"}!important;border-color:{"#E3EAF2" if acc == NAVY else "#F6E1EA"}!important;color:{"#2B4560" if acc == NAVY else dark}!important;font-weight:650!important}}
+.st-key-hd_folder button p,.st-key-live_upload button p,.st-key-ac_cancel button p,[class*="st-key-ask_ren_no_"] button p{{color:inherit!important}}
+.st-key-hd_folder button:hover,.st-key-live_upload button:hover,.st-key-ac_cancel button:hover,[class*="st-key-ask_ren_no_"] button:hover{{background:{"#D5DFEA" if acc == NAVY else "#EFCBDB"}!important;border-color:{"#D5DFEA" if acc == NAVY else "#EFCBDB"}!important}}
+[data-testid=stBaseButton-tertiary]:hover{{background:transparent!important;color:{"#2B4560" if acc == NAVY else dark}!important;text-decoration:underline}}
+[data-testid=stBaseButton-tertiary]:hover p{{text-decoration:underline}}
+[data-testid=stBaseButton-tertiary]:disabled,[data-testid=stBaseButton-tertiary]:disabled p{{color:#B6BDC9!important;opacity:1!important;text-decoration:none}}
 [data-testid^=stBaseButton]:focus-visible{{outline:2px solid color-mix(in srgb,{acc} 45%,#fff)!important;outline-offset:2px!important;box-shadow:none!important}}
 [data-testid=stHorizontalBlock]{{gap:var(--ds-gap)!important}}
 [data-testid=stLayoutWrapper]:has(> .st-key-foot){{margin-top:auto!important}}
@@ -1144,7 +1149,9 @@ def add_child_dialog() -> None:
         dlg_css += (f'.st-key-pick_ac{_k} button{{border:{"2px" if _on else "1.5px"} solid {_pp["acc"] if _on else "#DDE1E8"};background:{_pp["tint"] if _on else "#fff"}}}'
                     f'.st-key-pick_ac{_k} button::before{{background:{_pp["acc"]} {uri("baby", "#fff")} center/20px no-repeat}}'
                     f'.st-key-pick_ac{_k} button::after{{{"background:" + _pp["acc"] + " " + uri("check", "#fff", 3) + " center/13px no-repeat;border:none" if _on else "border:1.5px solid #C3CBD6;background:#fff"}}}')
-    st.markdown(f'<style>{dlg_css}[data-testid=stDialog] [data-testid=stBaseButton-primary],[data-testid=stDialog] [data-testid=stBaseButton-primary]:hover{{background:{acc};border-color:{acc}}}</style>', unsafe_allow_html=True)
+    _sbg = '#E3EAF2' if acc == NAVY else '#F6E1EA'
+    _sfg = '#2B4560' if acc == NAVY else palette(g)['dark']
+    st.markdown(f'<style>{dlg_css}[data-testid=stDialog] [data-testid=stBaseButton-primary],[data-testid=stDialog] [data-testid=stBaseButton-primary]:hover{{background:{acc};border-color:{acc}}}.st-key-ac_cancel button{{background:{_sbg}!important;border-color:{_sbg}!important;color:{_sfg}!important}}</style>', unsafe_allow_html=True)
     bars = "".join(f'<i style="background:{acc if i < step else "#E1E5EB"}"></i>' for i in range(2))
     st.markdown(f'<div class="steps">{bars}</div><div class="stepl">Step {step} of 2</div>', unsafe_allow_html=True)
     if step == 1:
