@@ -713,9 +713,13 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]{{min-width:0!important;width:auto!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:first-child{{flex:1 1 0!important;width:100%!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{flex:0 0 36px!important}}
-[data-testid=stPopoverBody] [class*="st-key-ask_renrow_"]{{flex-wrap:nowrap!important;gap:8px!important;justify-content:flex-end!important}}
-[data-testid=stPopoverBody] [class*="st-key-ask_renrow_"] button{{width:auto!important;justify-content:center!important;padding:0 var(--ds-btn-px)!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]:not(:first-child) button{{width:36px!important;min-width:36px!important;padding:0!important;justify-content:center!important;border-radius:10px!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{opacity:0;transition:opacity .12s}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]):hover [data-testid=stColumn]:not(:first-child),[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]):focus-within [data-testid=stColumn]:not(:first-child),[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_delok_"]) [data-testid=stColumn]:not(:first-child){{opacity:1}}
+@media (hover:none){{[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{opacity:1}}}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_delok_"]) [data-testid=stColumn]:last-child{{flex:0 0 auto!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_delok_"]) [data-testid=stColumn]:last-child button{{width:auto!important;padding:0 12px!important;background:#C0392B!important;border-color:#C0392B!important;color:#fff!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_delok_"]) [data-testid=stColumn]:last-child button p{{color:#fff!important}}
 /* design system tokens: one primary button, one secondary button, one card, one gap */
 :root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:12px}}
 [data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{filter:none!important;background:color-mix(in srgb,{acc} 92%,#000)!important;border-color:color-mix(in srgb,{acc} 92%,#000)!important}}
@@ -1644,22 +1648,17 @@ def page_ask(child: dict) -> None:
                 st.session_state.ask_attach = None
                 st.rerun()
             past = st.session_state.get("ask_chats", [])
-            if st.session_state.get("ask_log"):
-                st.caption("Current chat is open. Press New chat to save it here.")
             if not past:
                 st.caption("No past chats yet.")
             for i, c in enumerate(past):
                 if st.session_state.get("ask_ren") == i:
-                    new_t = st.text_input("Rename chat", value=c["title"], key=f"ask_ren_in_{i}", label_visibility="collapsed", placeholder="Chat name")
-                    with st.container(horizontal=True, horizontal_alignment="right", gap="small", key=f"ask_renrow_{i}"):
-                        if st.button("Save", key=f"ask_ren_ok_{i}", type="primary"):
-                            if new_t.strip():
-                                past[i]["title"] = new_t.strip()[:60]
-                            st.session_state.ask_ren = None
-                            st.rerun()
-                        if st.button("Cancel", key=f"ask_ren_no_{i}"):
-                            st.session_state.ask_ren = None
-                            st.rerun()
+                    def _save_ren(i=i):
+                        v = (st.session_state.get(f"ask_ren_in_{i}") or "").strip()
+                        pl = st.session_state.get("ask_chats", [])
+                        if v and i < len(pl):
+                            pl[i]["title"] = v[:60]
+                        st.session_state.ask_ren = None
+                    st.text_input("Rename chat", value=c["title"], key=f"ask_ren_in_{i}", label_visibility="collapsed", placeholder="Chat name", on_change=_save_ren)
                     continue
                 hcol, rcol, dcol = st.columns([7, 1, 1])
                 with hcol:
@@ -1680,7 +1679,7 @@ def page_ask(child: dict) -> None:
                         st.rerun()
                 with dcol:
                     if st.session_state.get("ask_del") == i:
-                        if st.button("✓", key=f"ask_delok_{i}", type="primary", help="Confirm delete", use_container_width=True):
+                        if st.button("Delete", key=f"ask_delok_{i}", type="primary", use_container_width=True):
                             past.pop(i)
                             st.session_state.ask_del = None
                             st.rerun()
@@ -1689,8 +1688,6 @@ def page_ask(child: dict) -> None:
                             st.session_state.ask_del = i
                             st.session_state.ask_ren = None
                             st.rerun()
-            if st.session_state.get("ask_del") is not None:
-                st.caption("Press ✓ to confirm delete, or pick another chat to cancel.")
 
     with st.columns(ASK_W)[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="ask_tools"):
