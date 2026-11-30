@@ -684,13 +684,24 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stMainBlockContainer]>[data-testid=stVerticalBlock]{{flex:1 1 auto}}
 [data-testid=stMainBlockContainer] button[kind=primary]:not([class*="st-key-ask_play_"] button),[data-testid=stMainBlockContainer] button[kind=secondary]:not([class*="st-key-chip_"] button):not([class*="st-key-ask_play_"] button):not([class*="st-key-secnav_"] button):not([class*="st-key-pick_"] button){{min-height:40px!important;display:inline-flex;align-items:center;justify-content:center}}
 [data-testid=stMainBlockContainer] button[kind=primary]:not([class*="st-key-ask_play_"] button)>div,[data-testid=stMainBlockContainer] button[kind=secondary]:not([class*="st-key-chip_"] button):not([class*="st-key-ask_play_"] button):not([class*="st-key-secnav_"] button):not([class*="st-key-pick_"] button)>div{{justify-content:center;text-align:center}}
-.st-key-ask_tools{{align-items:center!important}}
+.st-key-ask_tools,.st-key-live_btns,.st-key-up_head_btns,.st-key-rec_head_btns,.st-key-daynav{{gap:var(--ds-gap)!important;align-items:center!important}}
+[class*="st-key-pick_"] button{{height:72px!important;box-sizing:border-box!important}}
+[data-testid=stCameraInput] button{{border-radius:var(--ds-r-btn)!important;border:1px solid #DDE1E8!important;background:#fff!important;color:#3C4655!important;height:var(--ds-btn-h)!important;min-height:var(--ds-btn-h)!important;font-family:inherit!important;font-size:14px!important;font-weight:600!important;justify-content:center}}
+[data-testid=stNumberInputContainer]{{overflow:hidden}}
+[data-testid=stNumberInputStepDown],[data-testid=stNumberInputStepUp]{{height:100%!important;min-height:0!important}}
+[class*="st-key-open_"],[class*="st-key-ropen_"]{{display:flex;justify-content:flex-end}}
+[class*="st-key-open_"] button,[class*="st-key-ropen_"] button{{padding:0 0 0 12px!important;font-size:14px!important}}
+[class*="st-key-card_upnote"],[class*="st-key-card_recnote"]{{border-radius:var(--ds-r-card)!important;padding:var(--ds-card-py) var(--ds-card-px)!important;bottom:56px!important}}
+.disc.authfoot{{position:fixed;bottom:14px;left:0;right:0;margin:0}}
+@media (max-width:560px){{.disc{{font-size:10.5px!important;padding:0 6px}}[class*="st-key-ask_sug"]{{flex-direction:column!important;align-items:stretch!important}}[class*="st-key-ask_sug"]>[data-testid="stElementContainer"]{{width:100%!important}}[class*="st-key-ask_sug"] button{{width:100%!important}}}}
+
 .st-key-ask_tools button{{border-radius:var(--ds-r-btn)!important;height:40px!important;min-height:40px!important;box-sizing:border-box!important;padding:0 16px!important;font-size:14px!important;line-height:1!important;margin:0!important}}
 .st-key-ask_tools [data-testid=stPopover]{{margin:0!important}}
 /* design system tokens: one primary button, one secondary button, one card, one gap */
-:root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:16px}}
+:root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:12px}}
 [data-testid=stHorizontalBlock]{{gap:var(--ds-gap)!important}}
 [data-testid=stLayoutWrapper]:has(> .st-key-foot){{margin-top:auto!important}}
+.st-key-foot .disc{{white-space:normal!important;width:100%;overflow:visible}}
 .st-key-foot{{margin-top:auto!important;padding:24px 0 4px;text-align:center;width:100%}}
 {extra_css}
 </style>""", unsafe_allow_html=True)
@@ -974,7 +985,7 @@ def screen_auth() -> None:
                     st.session_state.auth_mode = "create"
                     st.session_state.pop("errs", None)
                     st.rerun()
-        st.markdown('<div class="disc">Student prototype. Not a medical device. Everything stays on this laptop.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="disc authfoot">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
     import streamlit.components.v1 as _ca
     _ca.html(AUTOFILL_SYNC, height=0)
 
@@ -1468,12 +1479,19 @@ def page_recorded(child: dict) -> None:
                     body = '<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>'
                 st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
         return
-    hc = st.columns([8, 2.4])
+    hc = st.columns([6, 3.6])
     hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub">Everything saved so far, newest day first. Open a day to see its timeline.</div>', unsafe_allow_html=True)
     with hc[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="rec_head_btns"):
+            _ri = int(st.session_state.get("rec_idx", 0))
+            prev_clicked = st.button("‹", key="dn_prev_hd", disabled=not dl or _ri >= len(dl) - 1, help="Older day")
             today_clicked = st.button("Today", key="hd_today")
+            next_clicked = st.button("›", key="dn_next_hd", disabled=not dl or _ri <= 0, help="Newer day")
             addclip_clicked = st.button("Add a clip", key="hd_addclip", type="primary")
+    if prev_clicked and dl:
+        st.session_state.rec_idx = min(_ri + 1, len(dl) - 1); st.session_state.rec_day = True; st.rerun()
+    if next_clicked and dl:
+        st.session_state.rec_idx = max(_ri - 1, 0); st.session_state.rec_day = True; st.rerun()
     if today_clicked:
         if dl:
             st.session_state.rec_idx = 0; st.session_state.rec_day = True; st.rerun()
@@ -1700,7 +1718,7 @@ def page_ask(child: dict) -> None:
                         f'<div style="font-size:27px;font-weight:750;color:#22304A">Hello, {first}</div>'
                         f'<div style="font-size:14px;color:#7A8496;text-align:center">Ask about what was recorded, or attach a file and ask about that.</div></div>', unsafe_allow_html=True)
             attach_chip()
-            q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
+            q = st.chat_input("Ask about what was recorded, e.g. when did " + ("he" if child.get("gender") != "girl" else "she") + " cry", accept_file=True)
             with st.container(key="ask_sug"):
                 for si, s in enumerate(("When did he cry?", "What happened at 2:30?", "Was there any movement?")):
                     if st.button(s, key=f"chip_{si}"):
@@ -1713,7 +1731,7 @@ def page_ask(child: dict) -> None:
                 chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
                                 for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
                 st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
-                            '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did she cry in this</div></div>'
+                            '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did he cry in this</div></div>'
                             f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
                             '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
             for mi, m in enumerate(msgs):
@@ -1729,7 +1747,7 @@ def page_ask(child: dict) -> None:
         with st.bottom:
             with st.columns(ASK_W)[1]:
                 attach_chip()
-                q = st.chat_input("Ask about what was recorded, e.g. when did she cry", accept_file=True)
+                q = st.chat_input("Ask about what was recorded, e.g. when did " + ("he" if child.get("gender") != "girl" else "she") + " cry", accept_file=True)
                 st.markdown(helper, unsafe_allow_html=True)
 
     files = None
@@ -1834,20 +1852,12 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
                     st.toast("Fill in name and relation.")
 
     with st.container(key="card_set_sounds"):
-        st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). ' + ('Choices are saved now.' if head else 'Save to keep your choices.') + '</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). Choices are saved now.</div>', unsafe_allow_html=True)
         s1 = st.toggle("Cry alert sound", value=bool(prefs.get("snd_cry", True)), key="set_snd_cry")
         s2 = st.toggle("Movement alert sound", value=bool(prefs.get("snd_move", True)), key="set_snd_move")
         s3 = st.toggle("Mute all sounds", value=bool(prefs.get("muted")), key="set_muted")
         _chg = (s1, s2, s3) != (bool(prefs.get("snd_cry", True)), bool(prefs.get("snd_move", True)), bool(prefs.get("muted")))
-        if not head:
-            if _chg:
-                st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
-            if st.button("Save sounds", type="primary", key="set_snd_save", disabled=not _chg):
-                prefs["snd_cry"], prefs["snd_move"], prefs["muted"] = s1, s2, s3
-                save_user(u)
-                st.toast("Sound settings saved.")
-                st.rerun()
-        elif _chg:
+        if _chg:
             prefs["snd_cry"], prefs["snd_move"], prefs["muted"] = s1, s2, s3
             save_user(u)
             st.toast("Sound settings saved.")
@@ -1859,15 +1869,7 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
         n2 = st.toggle("Movement alerts", value=bool(prefs.get("ntf_move", True)), key="set_ntf_move")
         n3 = st.toggle("Daily summary", value=bool(prefs.get("ntf_daily")), key="set_ntf_daily")
         _nchg = (n1, n2, n3) != (bool(prefs.get("ntf_cry", True)), bool(prefs.get("ntf_move", True)), bool(prefs.get("ntf_daily")))
-        if not head:
-            if _nchg:
-                st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
-            if st.button("Save notifications", type="primary", key="set_ntf_save", disabled=not _nchg):
-                prefs["ntf_cry"], prefs["ntf_move"], prefs["ntf_daily"] = n1, n2, n3
-                save_user(u)
-                st.toast("Notification settings saved.")
-                st.rerun()
-        elif _nchg:
+        if _nchg:
             prefs["ntf_cry"], prefs["ntf_move"], prefs["ntf_daily"] = n1, n2, n3
             save_user(u)
             st.toast("Notification settings saved.")
