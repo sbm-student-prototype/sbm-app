@@ -697,6 +697,16 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 
 .st-key-ask_tools button{{border-radius:var(--ds-r-btn)!important;height:40px!important;min-height:40px!important;box-sizing:border-box!important;padding:0 16px!important;font-size:14px!important;line-height:1!important;margin:0!important}}
 .st-key-ask_tools [data-testid=stPopover]{{margin:0!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new){{min-width:300px!important;padding:12px!important}}
+.st-key-ask_new,.st-key-ask_new [data-testid=stElementContainer]{{width:100%!important}}
+.st-key-ask_new button{{width:100%!important;background:#3C5A78!important;color:#fff!important;justify-content:center!important;height:40px;border-radius:10px!important}}
+.st-key-ask_new button p{{color:#fff!important}}
+[class*="st-key-ask_hist_"],[class*="st-key-ask_hist_"] button{{width:100%!important;justify-content:flex-start!important;text-align:left!important}}[class*="st-key-ask_hist_"] button>div,[class*="st-key-ask_hist_"] button [data-testid=stMarkdownContainer]{{justify-content:flex-start!important;width:100%;text-align:left!important}}[class*="st-key-ask_hist_"] button p{{text-align:left!important;width:100%}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stVerticalBlock]{{gap:8px}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]{{flex-wrap:nowrap!important;gap:4px!important;align-items:center}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]{{min-width:0!important;width:auto!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:first-child{{flex:1 1 auto!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{flex:0 0 36px!important}}
 /* design system tokens: one primary button, one secondary button, one card, one gap */
 :root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:12px}}
 [data-testid=stHorizontalBlock]{{gap:var(--ds-gap)!important}}
@@ -985,7 +995,6 @@ def screen_auth() -> None:
                     st.session_state.auth_mode = "create"
                     st.session_state.pop("errs", None)
                     st.rerun()
-        st.markdown('<div class="disc authfoot">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
     import streamlit.components.v1 as _ca
     _ca.html(AUTOFILL_SYNC, height=0)
 
@@ -1270,7 +1279,7 @@ def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = 
     chip = {"analysed": "calm", "analysing": "neutral", "waiting": "neutral", "stored": "neutral"}[status]
     lock = f'<span class="lockchip">{icon("lock", 11, "#7A8496", 2)}{"read-only" if intact else "check file"}</span>'
     return (f'<div class="uprow"><div class="thumb">{thumb_svg(kind)}</div><div style="flex:1;min-width:0"><div class="nm">{name}</div><div class="mt">{meta}</div></div>'
-            f'<span class="chip {chip}">{status}</span>{lock}<span style="font-size:13px;font-weight:650;color:#3C4655;margin-left:14px">Ask</span></div>')
+            f'<span class="chip {chip}">{status}</span>{lock}</div>')
 
 
 def page_uploads(child: dict) -> None:
@@ -1355,8 +1364,9 @@ def add_clip_ui(child: dict, key: str) -> None:
         st.rerun()
 
 
-@st.dialog("Add a clip")
+@st.dialog("Add a clip", width="large")
 def add_clip_dialog(child: dict) -> None:
+    st.markdown('<style>[data-testid=stDialog] [role=dialog]{min-height:420px}[data-testid=stDialog] [data-testid=stDialog] ,[data-testid=stDialog] [role=dialog]>div:last-child{padding:8px 24px 32px!important}</style>', unsafe_allow_html=True)
     st.caption("Clips are copied into this app's local data folder. Nothing leaves the laptop.")
     add_clip_ui(child, "dlg")
 
@@ -1604,13 +1614,16 @@ def page_ask(child: dict) -> None:
                 log = st.session_state.get("ask_log", [])
                 if log:
                     title = (log[0]["q"] if isinstance(log[0], dict) else log[0])[:40]
-                    st.session_state.setdefault("ask_chats", []).append({"title": title, "msgs": log})
+                    st.session_state.setdefault("ask_chats", []).append({"title": title, "msgs": log, "demo": not st.session_state.get("ask_demo_off")})
+                st.session_state.ask_demo_off = True
                 st.session_state.ask_log = []
                 st.session_state.ask_attach = None
                 st.rerun()
             past = st.session_state.get("ask_chats", [])
             if past:
                 st.markdown('<hr style="margin:10px 0 4px;border:none;border-top:1px solid #E5E8EE">', unsafe_allow_html=True)
+            if st.session_state.get("ask_log"):
+                st.caption("Current chat is open. Press New chat to save it here.")
             if not past:
                 st.caption("No past chats yet.")
             for i, c in enumerate(past):
@@ -1632,8 +1645,10 @@ def page_ask(child: dict) -> None:
                         cur = st.session_state.get("ask_log", [])
                         if cur:
                             t = (cur[0]["q"] if isinstance(cur[0], dict) else cur[0])[:40]
-                            past.append({"title": t, "msgs": cur})
-                        st.session_state.ask_log = past.pop(i)["msgs"]
+                            past.append({"title": t, "msgs": cur, "demo": not st.session_state.get("ask_demo_off")})
+                        _sel = past.pop(i)
+                        st.session_state.ask_log = _sel["msgs"]
+                        st.session_state.ask_demo_off = not _sel.get("demo")
                         st.session_state.ask_attach = None
                         st.rerun()
                 with rcol:
@@ -1718,7 +1733,7 @@ def page_ask(child: dict) -> None:
                         f'<div style="font-size:27px;font-weight:750;color:#22304A">Hello, {first}</div>'
                         f'<div style="font-size:14px;color:#7A8496;text-align:center">Ask about what was recorded, or attach a file and ask about that.</div></div>', unsafe_allow_html=True)
             attach_chip()
-            q = st.chat_input("Ask about what was recorded, e.g. when did " + ("he" if child.get("gender") != "girl" else "she") + " cry", accept_file=True)
+            q = st.chat_input("Ask about what was recorded", accept_file=True)
             with st.container(key="ask_sug"):
                 for si, s in enumerate(("When did he cry?", "What happened at 2:30?", "Was there any movement?")):
                     if st.button(s, key=f"chip_{si}"):
@@ -1727,12 +1742,14 @@ def page_ask(child: dict) -> None:
     else:
         with st.columns(ASK_W)[1]:
             st.markdown('<div style="text-align:center;font-size:11px;font-weight:650;letter-spacing:.08em;color:#8A93A3;margin:18px 0">TODAY</div>', unsafe_allow_html=True)
-            if demo_on():
+            if demo_on() and not st.session_state.get('ask_demo_off'):
+                PRL = 'she' if child.get('gender') == 'girl' else 'he'
+                PR = PRL.capitalize()
                 chips = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="display:inline-flex;align-items:center;gap:7px;background:{pc["tint"]};border:1px solid {pc["line"]};color:{pc["dark"]};border-radius:999px;padding:8px 13px;font-size:13px;font-weight:650">{icon("play", 11, pc["dark"], 2.6)}{t}</span><span style="font-size:13px;color:#5C6675">{d}</span></div>'
                                 for t, d in (("00:06 to 00:14", "8 s"), ("00:17 to 00:20", "3 s")))
                 st.markdown(f'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:8px 12px"><div style="width:46px;height:32px;border-radius:7px;overflow:hidden">{thumb_svg("cry")}</div><div><div style="font-size:13px;font-weight:650">crib_friday_night.mp4</div><div style="font-size:11.5px;color:#8A93A3">00:28 · 24 MB</div></div></div>'
-                            '<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did he cry in this</div></div>'
-                            f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">She cried twice in this video.</div>{chips}'
+                            f'<div style="background:#F4F4F4;border-radius:16px;padding:10px 15px;font-size:14.5px">when did {PRL} cry in this</div></div>'
+                            f'<div style="margin-top:14px"><div style="font-size:15px;font-weight:500">{PR} cried twice in this video.</div>{chips}'
                             '<div style="font-size:12px;color:#8A93A3;margin-top:10px">demo answer · tap a time to play that part</div></div>', unsafe_allow_html=True)
             for mi, m in enumerate(msgs):
                 render_msg(m, mi)
@@ -1747,7 +1764,7 @@ def page_ask(child: dict) -> None:
         with st.bottom:
             with st.columns(ASK_W)[1]:
                 attach_chip()
-                q = st.chat_input("Ask about what was recorded, e.g. when did " + ("he" if child.get("gender") != "girl" else "she") + " cry", accept_file=True)
+                q = st.chat_input("Ask about what was recorded", accept_file=True)
                 st.markdown(helper, unsafe_allow_html=True)
 
     files = None
@@ -1915,8 +1932,6 @@ def screen_app() -> None:
             "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.dataset.sbmh){e.style.display='';delete e.dataset.sbmh;}});d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.offsetParent!==null&&e.getBoundingClientRect().height<1&&e.innerText.trim()===''){e.style.display='none';e.dataset.sbmh='1';}});};"
             "hide();let n=0;const iv=setInterval(()=>{hide();if(++n>12)clearInterval(iv);},250);</script>", height=0)
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
-    with st.container(key="foot"):
-        st.markdown('<div class="disc" style="text-align:center;margin:0">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- router
