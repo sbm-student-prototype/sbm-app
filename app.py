@@ -697,7 +697,10 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 
 .st-key-ask_tools button{{border-radius:var(--ds-r-btn)!important;height:40px!important;min-height:40px!important;box-sizing:border-box!important;padding:0 16px!important;font-size:14px!important;line-height:1!important;margin:0!important}}
 .st-key-ask_tools [data-testid=stPopover]{{margin:0!important}}
-[data-testid=stPopoverBody]:has(.st-key-ask_new){{min-width:300px!important;padding:12px!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new){{min-width:300px!important;padding:8px 16px!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stCaptionContainer]{{padding:0!important}}
+[class*="st-key-ask_hist_"] button{{background:#E3EAF2!important;color:#2B4560!important;padding-left:12px!important;padding-right:12px!important}}
+[class*="st-key-ask_hist_"] button:hover{{background:#D5DFEA!important}}
 .st-key-ask_new,.st-key-ask_new [data-testid=stElementContainer]{{width:100%!important}}
 .st-key-ask_new button{{width:100%!important;background:#3C5A78!important;color:#fff!important;justify-content:center!important;height:40px;border-radius:10px!important}}
 .st-key-ask_new button p{{color:#fff!important}}
@@ -705,10 +708,18 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stVerticalBlock]{{gap:8px}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]{{flex-wrap:nowrap!important;gap:4px!important;align-items:center}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]{{min-width:0!important;width:auto!important}}
-[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:first-child{{flex:1 1 auto!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:first-child{{flex:1 1 0!important;width:100%!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{flex:0 0 36px!important}}
 /* design system tokens: one primary button, one secondary button, one card, one gap */
 :root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:12px}}
+[data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{filter:none!important;background:color-mix(in srgb,{acc} 92%,#000)!important;border-color:color-mix(in srgb,{acc} 92%,#000)!important}}
+[data-testid=stBaseButton-primary]:disabled{{background:color-mix(in srgb,{acc} 40%,#fff)!important;border-color:color-mix(in srgb,{acc} 40%,#fff)!important;color:#fff!important;opacity:1!important}}
+[data-testid=stBaseButton-secondary]:hover{{background:#F4F6F9!important;border-color:#C9D2DE!important;color:#3C4655!important}}
+[data-testid=stBaseButton-secondary]:disabled{{background:#F4F6F9!important;border-color:#E5E8EE!important;color:#9AA4B4!important;opacity:1!important}}
+[data-testid=stBaseButton-tertiary]{{color:#3C4655}}
+[data-testid=stBaseButton-tertiary]:hover{{background:#EDF1F6!important;color:#3C4655!important}}
+[data-testid=stBaseButton-tertiary]:disabled{{color:#B6BDC9!important;opacity:1!important}}
+[data-testid^=stBaseButton]:focus-visible{{outline:2px solid color-mix(in srgb,{acc} 45%,#fff)!important;outline-offset:2px!important;box-shadow:none!important}}
 [data-testid=stHorizontalBlock]{{gap:var(--ds-gap)!important}}
 [data-testid=stLayoutWrapper]:has(> .st-key-foot){{margin-top:auto!important}}
 .st-key-foot .disc{{white-space:normal!important;width:100%;overflow:visible}}
@@ -1620,8 +1631,6 @@ def page_ask(child: dict) -> None:
                 st.session_state.ask_attach = None
                 st.rerun()
             past = st.session_state.get("ask_chats", [])
-            if past:
-                st.markdown('<hr style="margin:10px 0 4px;border:none;border-top:1px solid #E5E8EE">', unsafe_allow_html=True)
             if st.session_state.get("ask_log"):
                 st.caption("Current chat is open. Press New chat to save it here.")
             if not past:
