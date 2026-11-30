@@ -571,9 +571,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .iconpill .dot{{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:#D64545;border:1.5px solid #fff}}
 .avatar{{width:32px;height:32px;border-radius:50%;background:{tint};color:{dark};font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;border:1px solid {line};flex:0 0 auto}}
 /* cards */
-[class*="st-key-card"]{{background:#fff;border:1px solid #E5E8EE;border-radius:14px;padding:16px 18px}}
+[class*="st-key-card"]{{background:#fff;border:1px solid #E5E8EE;border-radius:var(--ds-r-card);padding:var(--ds-card-py) var(--ds-card-px)}}
 [class*="st-key-card"]>[data-testid=stElementContainer]:last-child [data-testid=stMarkdownContainer]:last-child{{margin-bottom:0!important}}
-.card{{background:#fff;border:1px solid #E5E8EE;border-radius:14px}}
+.card{{background:#fff;border:1px solid #E5E8EE;border-radius:var(--ds-r-card)}}
 .pad{{padding:16px 18px}}
 .h1{{font-size:22px;line-height:1.3;font-weight:680;letter-spacing:-.3px;margin:0}} .hsub{{font-size:13px;color:#5C6675;margin:4px 0 16px}}
 .kpi{{padding:16px 18px}} .kpi .lab{{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7A8496;font-weight:600}}
@@ -603,9 +603,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .tlrow .nm{{font-size:14px;font-weight:600}} .tlrow .meta{{font-size:12px;color:#7A8496;margin-top:3px}}
 .demo-badge{{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#96631A;background:#FDF3E4;border-radius:999px;padding:3px 9px;margin-left:8px;vertical-align:middle}}
 /* Streamlit widgets to the mockup look */
-[data-testid=stBaseButton-primary],[data-testid=stBaseButton-primaryFormSubmit]{{background:{acc};border-color:{acc};color:#fff;border-radius:11px;font-weight:650;min-height:44px}}
+[data-testid=stBaseButton-primary],[data-testid=stBaseButton-primaryFormSubmit]{{background:{acc};border-color:{acc};color:#fff;border-radius:var(--ds-r-btn);font-weight:650;min-height:var(--ds-btn-h);padding:0 var(--ds-btn-px);font-size:14px}}
 [data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{background:{acc};filter:brightness(.92);border-color:{acc};color:#fff}}
-[data-testid=stBaseButton-secondary],[data-testid=stBaseButton-secondaryFormSubmit]{{border-radius:11px;font-weight:600;border:1px solid #DDE1E8;background:#fff;color:#3C4655;min-height:44px}}
+[data-testid=stBaseButton-secondary],[data-testid=stBaseButton-secondaryFormSubmit]{{border-radius:var(--ds-r-btn);font-weight:600;border:1px solid #DDE1E8;background:#fff;color:#3C4655;min-height:var(--ds-btn-h);padding:0 var(--ds-btn-px);font-size:14px}}
 [data-baseweb=input],[data-baseweb=textarea],[data-baseweb=base-input]{{border-radius:11px!important;background:#FDFDFD!important}}
 [data-baseweb=input],[data-baseweb=textarea]{{border:1px solid #E2E8F0!important}}
 [data-testid=stTextInput] [data-baseweb=base-input],[data-testid=stNumberInput] [data-baseweb=base-input],[data-testid=stTextArea] [data-baseweb=textarea]{{border:1px solid #E2E8F0!important;border-radius:10px!important;background:#FDFDFD!important}}
@@ -680,6 +680,18 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 @keyframes tout{{to{{transform:translateY(100%);opacity:0;visibility:hidden}}}}
 .ferr{{display:flex;gap:6px;align-items:center;color:#D64545;font-size:12.5px;margin:-8px 0 10px}}
 .disc{{font-size:11.5px;color:#6B7585;text-align:center;margin-top:14px}}
+[data-testid=stMainBlockContainer]{{min-height:100vh;display:flex!important;flex-direction:column}}
+[data-testid=stMainBlockContainer]>[data-testid=stVerticalBlock]{{flex:1 1 auto}}
+[data-testid=stMainBlockContainer] button[kind=primary]:not([class*="st-key-ask_play_"] button),[data-testid=stMainBlockContainer] button[kind=secondary]:not([class*="st-key-chip_"] button):not([class*="st-key-ask_play_"] button):not([class*="st-key-secnav_"] button):not([class*="st-key-pick_"] button){{min-height:40px!important;display:inline-flex;align-items:center;justify-content:center}}
+[data-testid=stMainBlockContainer] button[kind=primary]:not([class*="st-key-ask_play_"] button)>div,[data-testid=stMainBlockContainer] button[kind=secondary]:not([class*="st-key-chip_"] button):not([class*="st-key-ask_play_"] button):not([class*="st-key-secnav_"] button):not([class*="st-key-pick_"] button)>div{{justify-content:center;text-align:center}}
+.st-key-ask_tools{{align-items:center!important}}
+.st-key-ask_tools button{{border-radius:var(--ds-r-btn)!important;height:40px!important;min-height:40px!important;box-sizing:border-box!important;padding:0 16px!important;font-size:14px!important;line-height:1!important;margin:0!important}}
+.st-key-ask_tools [data-testid=stPopover]{{margin:0!important}}
+/* design system tokens: one primary button, one secondary button, one card, one gap */
+:root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:16px}}
+[data-testid=stHorizontalBlock]{{gap:var(--ds-gap)!important}}
+[data-testid=stLayoutWrapper]:has(> .st-key-foot){{margin-top:auto!important}}
+.st-key-foot{{margin-top:auto!important;padding:24px 0 4px;text-align:center;width:100%}}
 {extra_css}
 </style>""", unsafe_allow_html=True)
 
@@ -1232,7 +1244,7 @@ def page_live(child: dict) -> None:
             pc = palette(child["gender"])
             st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
                         '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
-            with st.container(horizontal=True, horizontal_alignment="center", gap="medium", key="live_btns"):
+            with st.container(horizontal=True, horizontal_alignment="center", gap="small", key="live_btns"):
                 if st.button("Start monitoring", type="primary", key="start_mon"):
                     st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
                 if st.button("Upload a clip", key="live_upload"):
@@ -1738,13 +1750,12 @@ def page_settings(u: dict, child: dict) -> None:
         _settings_body(u, child, True)
         return
     import html as _h
-    page_head("Settings", f"Prototype options. Editing child: {_h.escape(child['name'])}.")
     sec = st.session_state.setdefault("set_sec", "child")
     css = "".join(f'.st-key-{k}{{display:none!important}}[data-testid=stLayoutWrapper]:has(> .st-key-{k}){{display:none!important}}' for sid, _, k in SET_SECS if sid != sec)
     css += "".join(f'.st-key-secnav_{sid} button{{background:{"var(--tint)" if sid == sec else "transparent"}!important;font-weight:{650 if sid == sec else 500}!important;color:#3C4655!important}}' for sid, _, _ in SET_SECS)
     css += ('[class*="st-key-secnav_"]{display:block!important;width:100%!important;margin:0!important}'
             '[class*="st-key-secnav_"] button{width:100%!important;justify-content:flex-start!important;border:none!important;border-radius:10px!important;padding:10px 14px!important;min-height:40px}'
-            '.st-key-secwrap{background:#fff;border:1px solid #E5E8EE;border-radius:16px;padding:8px!important;gap:2px!important}'
+            '.st-key-secwrap{background:#fff;border:1px solid #E5E8EE;border-radius:var(--ds-r-card);padding:8px!important;gap:2px!important}'
             '.st-key-secwrap [data-testid=stElementContainer]{width:100%}'
             '[class*="st-key-secnav_"] button>div,[class*="st-key-secnav_"] button p{justify-content:flex-start!important;text-align:left!important;width:100%}')
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
@@ -1875,7 +1886,6 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
         if st.button("Sign out", key="signout"):
             st.session_state.clear()
             st.rerun()
-    st.markdown('<div class="disc" style="text-align:left">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
 
 
 def screen_app() -> None:
@@ -1903,6 +1913,8 @@ def screen_app() -> None:
             "const hide=()=>{d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.dataset.sbmh){e.style.display='';delete e.dataset.sbmh;}});d.querySelectorAll('[data-testid=stMainBlockContainer] [data-testid=stElementContainer]').forEach(e=>{if(e.offsetParent!==null&&e.getBoundingClientRect().height<1&&e.innerText.trim()===''){e.style.display='none';e.dataset.sbmh='1';}});};"
             "hide();let n=0;const iv=setInterval(()=>{hide();if(++n>12)clearInterval(iv);},250);</script>", height=0)
     {"live": page_live, "recorded": page_recorded, "uploads": page_uploads, "ask": page_ask}.get(page, lambda c: page_settings(u, c))(child)
+    with st.container(key="foot"):
+        st.markdown('<div class="disc" style="text-align:center;margin:0">Student prototype. Not a medical device. It does not replace watching your child.</div>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- router
