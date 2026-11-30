@@ -558,6 +558,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .st-key-kidadd_x button::before{{content:"+";display:flex;align-items:center;justify-content:center;border:1.5px dashed {acc};background:transparent!important;font-size:18px;color:{acc};width:30px;height:30px}}
 
 [data-testid=stPopoverBody] button{{width:100%;justify-content:flex-start;border:none;background:transparent;font-weight:600;border-radius:10px}}
+[data-testid=stPopoverBody] [data-testid=stBaseButton-primary]{{background:{acc}!important;border:1px solid {acc}!important;color:#fff!important;justify-content:center!important;font-size:14px!important;font-weight:650!important;border-radius:var(--ds-r-btn)!important}}
+[data-testid=stPopoverBody] [data-testid=stBaseButton-primary] p{{color:#fff!important;font-size:14px!important;font-weight:650!important}}
+[data-testid=stPopoverBody] [data-testid=stBaseButton-primary]:hover{{background:color-mix(in srgb,{acc} 92%,#000)!important;border-color:color-mix(in srgb,{acc} 92%,#000)!important}}
 /* top bar */
 .topbar{{height:64px!important;max-height:64px;flex-wrap:nowrap;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:0 -26px 12px}}
 .topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
@@ -710,6 +713,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]{{min-width:0!important;width:auto!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:first-child{{flex:1 1 0!important;width:100%!important}}
 [data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stHorizontalBlock]:has([class*="st-key-ask_hist_"]) [data-testid=stColumn]:not(:first-child){{flex:0 0 36px!important}}
+[data-testid=stPopoverBody] [class*="st-key-ask_renrow_"]{{flex-wrap:nowrap!important;gap:8px!important;justify-content:flex-end!important}}
+[data-testid=stPopoverBody] [class*="st-key-ask_renrow_"] button{{width:auto!important;justify-content:center!important;padding:0 var(--ds-btn-px)!important}}
+[data-testid=stPopoverBody]:has(.st-key-ask_new) [data-testid=stColumn]:not(:first-child) button{{width:36px!important;min-width:36px!important;padding:0!important;justify-content:center!important;border-radius:10px!important}}
 /* design system tokens: one primary button, one secondary button, one card, one gap */
 :root{{--ds-btn-h:40px;--ds-btn-px:16px;--ds-r-btn:10px;--ds-r-card:14px;--ds-card-py:16px;--ds-card-px:18px;--ds-gap:12px}}
 [data-testid=stBaseButton-primary]:hover,[data-testid=stBaseButton-primaryFormSubmit]:hover{{filter:none!important;background:color-mix(in srgb,{acc} 92%,#000)!important;border-color:color-mix(in srgb,{acc} 92%,#000)!important}}
@@ -1645,15 +1651,15 @@ def page_ask(child: dict) -> None:
             for i, c in enumerate(past):
                 if st.session_state.get("ask_ren") == i:
                     new_t = st.text_input("Rename chat", value=c["title"], key=f"ask_ren_in_{i}", label_visibility="collapsed", placeholder="Chat name")
-                    rc1, rc2 = st.columns(2)
-                    if rc1.button("Save", key=f"ask_ren_ok_{i}", type="primary", use_container_width=True):
-                        if new_t.strip():
-                            past[i]["title"] = new_t.strip()[:60]
-                        st.session_state.ask_ren = None
-                        st.rerun()
-                    if rc2.button("Cancel", key=f"ask_ren_no_{i}", use_container_width=True):
-                        st.session_state.ask_ren = None
-                        st.rerun()
+                    with st.container(horizontal=True, horizontal_alignment="right", gap="small", key=f"ask_renrow_{i}"):
+                        if st.button("Save", key=f"ask_ren_ok_{i}", type="primary"):
+                            if new_t.strip():
+                                past[i]["title"] = new_t.strip()[:60]
+                            st.session_state.ask_ren = None
+                            st.rerun()
+                        if st.button("Cancel", key=f"ask_ren_no_{i}"):
+                            st.session_state.ask_ren = None
+                            st.rerun()
                     continue
                 hcol, rcol, dcol = st.columns([7, 1, 1])
                 with hcol:
