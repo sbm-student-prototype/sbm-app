@@ -137,6 +137,7 @@ def detect_motion(path: Path) -> list[dict]:
     raw: list[list[float]] = []
     cur = None
     hits = 0
+    misses = 0
     while True:
         ok = cap.grab()
         if not ok:
@@ -156,18 +157,17 @@ def detect_motion(path: Path) -> list[dict]:
             p = prev.astype(np.float32)
             g = g - g.mean() + p.mean()
             diff = cv2.absdiff(g.astype(np.uint8), prev)
-            _, th = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)
+            _, th = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
+            th = cv2.morphologyEx(th, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
             frac = float(np.count_nonzero(th)) / th.size
-            # A real move is one coherent blob of change, not a pattern swap or a
-            # whole-frame brightness jump: take the largest connected region and
-            # require it to be a sensible share of the frame.
-            n_lab, _lab, stats, _cent = cv2.connectedComponentsWithStats(th, connectivity=8)
-            blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / th.size if n_lab > 1 else 0.0
-            # coherence: one body moves as a few big regions; scattered specks
-            # (test patterns, noise, rain on a window) split into many small ones
-            coherent = frac > 0 and blob / frac >= 0.35 and (n_lab - 1) <= 12
-            moved = 0.025 < frac < 0.60 and 0.004 < blob < 0.30 and coherent
-            hits = hits + 1 if moved else 0
+            # merge nearby specks into regions; a body is one or a few big regions
+            merged = cv2.morphologyEx(th, cv2.MORPH_CLOSE,
+                                      cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
+            n_lab, _l, stats, _c = cv2.connectedComponentsWithStats(merged, connectivity=8)
+            blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / merged.size if n_lab > 1 else 0.0
+            moved = 0.012 < frac < 0.60 and 0.02 < blob < 0.60 and (n_lab - 1) <= 12
+            misses = 0 if moved else misses + 1
+            hits = hits + 1 if moved else (hits if misses < 2 else 0)
             # three sampled frames in a row (1.5 s at 2 fps) before an event opens,
             # so a single flicker cannot start one
             if moved and hits >= 3:
@@ -177,7 +177,7 @@ def detect_motion(path: Path) -> list[dict]:
                 else:
                     cur[1] = t + 0.5
                     cur[2] = max(cur[2], conf)
-            elif cur is not None and not moved:
+            elif cur is not None and misses >= 2:
                 raw.append(cur)
                 cur = None
         prev = gray
@@ -237,7 +237,10 @@ def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
     path = Path(path)
     info = probe(path)
     child = detect_child(path)
-    events = detect_cry(path) + detect_motion(path) + child["events"]
+    # movement only counts when a person is actually seen in the clip; an empty
+    # scene with a flickering screen or shifting pattern is not "baby moved"
+    motion = detect_motion(path) if child.get("child_detected") else []
+    events = detect_cry(path) + motion + child["events"]
     events.sort(key=lambda e: e["start"])
     if snaps_dir is not None:
         snaps_dir = Path(snaps_dir)

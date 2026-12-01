@@ -1667,7 +1667,7 @@ def page_recorded(child: dict) -> None:
                             k2 = ev_kind(e["type"])
                             nm = ev_label(e["type"])
                             dur = max(0.1, e["end"] - e["start"])
-                            conf = f" · confidence {e['confidence']}" if e.get("confidence") else ""
+                            conf = f" · detector score {e['confidence']}" if e.get("confidence") else ""
                             meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
                             tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
                             rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
