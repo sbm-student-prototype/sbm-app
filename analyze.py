@@ -95,13 +95,18 @@ def detect_cry(path: Path) -> list[dict]:
     cur = None
     for t, rms, seg in frames:
         is_cry = False
-        if rms >= thresh:
+        # Loud windows qualify outright. Quieter windows can still qualify when
+        # they are strongly tonal: on a clip that is mostly crying, the adaptive
+        # floor rises with the cry itself and softer cry bouts fall under the
+        # plain energy gate (tonality >= 20 keeps dog barks out; barks measured
+        # 8-15 on validation clips).
+        if rms >= thresh * 0.5:
             sp = np.abs(np.fft.rfft(seg * hann))
             if band.any() and sp[band].max() > 0:
                 dom = freqs[band][int(np.argmax(sp[band]))]
                 tonality = sp[band].max() / (sp[wide].mean() + 1e-9)
                 # infant cry: fundamental ~300-700 Hz, strongest partial often to 1.2 kHz
-                if tonality > 5.0:
+                if tonality > 5.0 and (rms >= thresh or tonality >= 20.0):
                     is_cry = True
         if is_cry:
             if cur is None:
@@ -121,7 +126,7 @@ def detect_cry(path: Path) -> list[dict]:
             merged.append([s, e])
     return [{"type": "cry", "start": round(s, 1), "end": round(e, 1),
              "confidence": 0.85}
-            for s, e in merged if e - s >= 0.5]
+            for s, e in merged if e - s >= 0.9]  # 0.9 s floor: dog barks (~0.5 s) stay out
 
 
 def detect_motion(path: Path) -> list[dict]:
