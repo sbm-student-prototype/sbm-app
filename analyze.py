@@ -136,6 +136,7 @@ def detect_motion(path: Path) -> list[dict]:
     idx = 0
     raw: list[list[float]] = []
     cur = None
+    hits = 0
     while True:
         ok = cap.grab()
         if not ok:
@@ -157,14 +158,26 @@ def detect_motion(path: Path) -> list[dict]:
             diff = cv2.absdiff(g.astype(np.uint8), prev)
             _, th = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)
             frac = float(np.count_nonzero(th)) / th.size
-            if 0.02 < frac < 0.60:  # localised change; full-frame jumps are flashes/shakes
+            # A real move is one coherent blob of change, not a pattern swap or a
+            # whole-frame brightness jump: take the largest connected region and
+            # require it to be a sensible share of the frame.
+            n_lab, _lab, stats, _cent = cv2.connectedComponentsWithStats(th, connectivity=8)
+            blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / th.size if n_lab > 1 else 0.0
+            # coherence: one body moves as a few big regions; scattered specks
+            # (test patterns, noise, rain on a window) split into many small ones
+            coherent = frac > 0 and blob / frac >= 0.35 and (n_lab - 1) <= 12
+            moved = 0.025 < frac < 0.60 and 0.004 < blob < 0.30 and coherent
+            hits = hits + 1 if moved else 0
+            # three sampled frames in a row (1.5 s at 2 fps) before an event opens,
+            # so a single flicker cannot start one
+            if moved and hits >= 3:
                 conf = min(0.97, 0.55 + frac * 5)
                 if cur is None:
                     cur = [t, t + 0.5, conf]
                 else:
                     cur[1] = t + 0.5
                     cur[2] = max(cur[2], conf)
-            elif cur is not None:
+            elif cur is not None and not moved:
                 raw.append(cur)
                 cur = None
         prev = gray

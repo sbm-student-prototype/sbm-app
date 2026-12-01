@@ -34,7 +34,9 @@ RISE_RATIO = 1.30     # box this much taller than its own baseline counts as up
 MIN_EVENT_S = 1.0     # an event must hold for at least this long
 ABSENT_S = 3.0        # absence this long after presence means out of the crib
 MIN_BOX_H = 0.10      # child box must be at least this tall in the frame
+MIN_SCORE = 0.50      # box must carry this much detector score to count as the child
 MIN_RUN = 3           # presence must hold for 3 samples before it counts
+MIN_PRESENT_SHARE = 0.25  # child must be seen in this share of samples to report events
 
 
 @lru_cache(maxsize=1)
@@ -180,13 +182,16 @@ def crib_events(samples: list[tuple]) -> list[dict]:
     if len(samples) < 3:
         return []
     def is_child(s):
-        """A box counts only when it is big enough to be the child in the crib."""
-        if s[1] is None:
+        """A box counts only when it is big enough and sure enough to be the child."""
+        if s[1] is None or s[2] < MIN_SCORE:
             return False
         fh = s[4] or 480.0
         return (s[1][3] - s[1][1]) / fh >= MIN_BOX_H
 
-    if not any(is_child(s) for s in samples):
+    seen = sum(1 for s in samples if is_child(s))
+    # a detector that catches the child in only a handful of frames is guessing;
+    # report nothing rather than a risky-sounding event
+    if not seen or seen / len(samples) < MIN_PRESENT_SHARE:
         return []
 
     events: list[dict] = []
@@ -254,8 +259,11 @@ def analyse_child(path) -> dict:
         return {"child_detected": None, "samples": 0, "events": [],
                 "note": "person detector not available"}
     found = sum(1 for s in samples if s[1] is not None)
+    confident = sum(1 for s in samples
+                    if s[1] is not None and s[2] >= MIN_SCORE
+                    and (s[1][3] - s[1][1]) / (s[4] or 480.0) >= MIN_BOX_H)
     return {
-        "child_detected": found > 0,
+        "child_detected": confident / len(samples) >= MIN_PRESENT_SHARE if samples else False,
         "samples": len(samples),
         "samples_with_child": found,
         "events": crib_events(samples),

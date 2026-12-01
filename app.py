@@ -6,6 +6,7 @@ detection, event log, Ask search) is NOT in this stage.
 """
 import base64
 import hashlib
+import html as _h
 import hmac
 import json
 import os
@@ -13,7 +14,8 @@ import re
 import secrets
 import shutil
 import stat
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
@@ -464,7 +466,12 @@ html,body,.stApp{background:#14171C;color:#E4E8EF}
 .h1,.setup-h,.sb-logo .nm,.kid .t1,.kpi .val,.dayrow .dd,.uprow .nm,.tlrow .nm,.sect,.topbar .crumb b,.daypill{color:#E4E8EF!important}
 [class*="st-key-nav_"] button,[class*="st-key-nav_"] button p{color:#C7CFDA!important}
 .daypill{background:#232A36;border-color:#3A4454}
-.hsub,.setup-s,.sb-logo .nv,.kid .t2,.kpi .note,.topbar .crumb,.dayrow .info .meta,.uprow .mt,.tlrow .meta,.empty .sm{color:#9AA6B5!important}
+.hsub,.setup-s,.sb-logo .nv,.kid .t2,.kpi .note,.topbar .crumb,.dayrow .info .meta,.uprow .mt,.tlrow .meta,.empty .sm{color:#B3BECC!important}
+[data-testid=stTextInput] input,[data-testid=stNumberInput] input,[data-testid=stTextArea] textarea{color:#E4E8EF!important}
+[data-testid=stTextInput] input::placeholder,[data-testid=stTextArea] textarea::placeholder{color:#98A3B3!important}
+[data-testid=stNumberInput] button{color:#C7CFDA!important}
+.sb-status span{color:#E4E8EF!important}
+.st-key-ask_play_bar button{background:transparent!important;border:1px solid #3A4454!important;color:#C7CFDA!important}
 .dayrow,.uprow{border-color:#2B3340}
 .tl:before{background:#2B3340}
 .camph,.prevbox{background:#232A36;border-color:#3A4454;color:#9AA6B5}
@@ -482,7 +489,11 @@ def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str |
     tint_b, tint_g = _bg(palette("boy")), _bg(palette("girl"))
     for key, _, ic in NAV + [("settings", "Settings", "settings")]:
         on = key == page
-        nav_css += (f'.st-key-nav_{key} button{{background:{tint if on else "transparent"};color:{dark if on else "#3C4655"};font-weight:{600 if on else 400}}}'
+        _dk = bool(st.session_state.get("pref_dark"))
+        _on_bg = "#2A3240" if _dk else tint
+        _on_fg = "#E4E8EF" if _dk else dark
+        _off_fg = "#C7CFDA" if _dk else "#3C4655"
+        nav_css += (f'.st-key-nav_{key} button{{background:{_on_bg if on else "transparent"};color:{_on_fg if on else _off_fg};font-weight:{600 if on else 400}}}'
                     f'.st-key-nav_{key} button::before{{background:{acc if on else "#7A8496"};-webkit-mask:{uri(ic, "#000")} center/contain no-repeat;mask:{uri(ic, "#000")} center/contain no-repeat}}')
     pick_css = ""
     for key in ("boy", "girl"):
@@ -502,7 +513,15 @@ def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str |
     st.markdown(f"""<style>
 :root{{--acc:{acc};--tint:{tint}}}
 html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;color:#12161F}}
-header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
+header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stAppToolbar],[data-testid=stToolbarActions],[data-testid=stStatusWidget],[data-testid=stAppDeployButton],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
+@media (max-width:640px){{
+  .topbar{{padding:0 12px!important;height:56px!important;min-height:56px!important;margin-bottom:10px!important}}
+  .topbar .hsearch,.topbar .members,.topbar .addp,.topbar .tb-memhide{{display:none!important}}
+  .topbar .crumb{{font-size:12px!important}}
+  .dayrow{{flex-wrap:wrap!important;height:auto!important;padding-top:10px!important;padding-bottom:10px!important}}
+  [class*="st-key-daynav"]{{flex-wrap:wrap!important}}
+  video{{object-fit:contain!important}}
+}}
 {sidebar}
 [data-testid=stElementContainer]:has(iframe[height="0"]){{display:none!important}}
 [data-testid=stElementContainer]:has(style){{display:none!important}}
@@ -665,6 +684,8 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [class*="st-key-x_upnote"],[class*="st-key-x_recnote"]{{position:absolute!important;top:4px!important;right:4px!important;z-index:6!important;width:auto!important}}
 /* the Live stat cards and the cards below them keep the same 16px rhythm as everywhere else */
 .st-key-card_cam,.st-key-card_mon{{margin-top:16px!important}}
+.kpirow{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--ds-gap)}}
+@media (max-width:900px){{.kpirow{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
 /* day view header: the back button sits on the left content edge and the four controls share one centerline */
 [class*="st-key-rec_back"],[class*="st-key-rec_back"] [data-testid="stButton"]{{justify-content:flex-start!important;width:100%!important}}
 [class*="st-key-daynav"]{{align-items:center!important}}
@@ -753,6 +774,26 @@ def fld_err(key: str, value) -> None:
                     f'<div class="ferr">{icon("circle-alert", 13, "#D64545", 2)}{errs[key] if errs[key] != "bad_login" else "Wrong email or password."}</div>', unsafe_allow_html=True)
 
 
+def show_errs(e: dict) -> None:
+    """Show auth messages in the same run.
+
+    fld_err paints its line on the following run, which does not reach the
+    screen on the auth card, so the message is written straight away and the
+    field borders are painted with it.
+    """
+    msgs: list[str] = []
+    for v in e.values():
+        txt = "Wrong email or password." if v == "bad_login" else str(v)
+        if txt not in msgs:
+            msgs.append(txt)
+    css = "".join(
+        f'.st-key-{k} [data-baseweb],.st-key-{k} [data-baseweb]:focus-within,.st-key-{k} div[role=group]'
+        '{border-color:#D64545!important}'
+        for k in e)
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    st.error(" ".join(msgs))
+
+
 def set_errs(d: dict) -> None:
     st.session_state["errs"] = d
     st.rerun()
@@ -798,7 +839,7 @@ def topbar(crumb: str) -> None:
     mem_span = (f'<span class="tb-memhide members">{avs}</span>\n' if members else "")
     with st.container(key="tbwrap"):
         st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
-<div class="topright"><div class="hsearch">{sp}<span>Search events</span></div>
+<div class="topright">
 {mem_span}<span class="tb-memhide addp">{icon("plus", 14, "#5C6675", 2.2)}</span>
 <span class="iconpill">{icon("bell", 16, "#3C4655", 1.7)}<i class="dot"></i></span>
 <span class="iconpill">{icon("sun" if dark else "moon", 16, "#3C4655", 1.7)}</span>
@@ -982,11 +1023,11 @@ def screen_auth() -> None:
                     elif rel == "Other" and not rel_other.strip():
                         e["su_rel_other"] = "Please fill in your relation."
                     if e:
-                        set_errs(e)
+                        show_errs(e)
                     else:
                         err = create_user(name, email, pw, (rel_other.strip() if rel == "Other" and rel_other.strip() else rel))
                         if err:
-                            set_errs({"su_email": err})
+                            show_errs({"su_email": err})
                         else:
                             st.session_state.pop("errs", None)
                             st.session_state.email = email.strip().lower()
@@ -1017,7 +1058,7 @@ def screen_auth() -> None:
                         st.session_state.stage = "app" if user()["children"] else "profile"
                         st.rerun()
                     else:
-                        set_errs({"si_pw": "bad_login"})
+                        show_errs({"si_pw": "bad_login"})
                 if st.button("New here? Create account", key="to_create", type="tertiary"):
                     st.session_state.auth_mode = "create"
                     st.session_state.pop("errs", None)
@@ -1262,46 +1303,199 @@ def sidebar(u: dict, child: dict, page: str) -> None:
             if st.button(label, key=f"nav_{key}", use_container_width=True):
                 go(key)
         st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
-        st.markdown('<div class="sb-foot"><div class="sb-status"><i style="background:#D64545"></i><span>Monitoring stopped</span></div></div>', unsafe_allow_html=True)
+        _ms = st.session_state.get("mon")
+        _mon = bool(_ms) and not _ms.get("ended")
+        st.markdown(f'<div class="sb-foot"><div class="sb-status"><i style="background:{"#2F8F5B" if _mon else "#D64545"}"></i><span>{"Monitoring" if _mon else "Monitoring stopped"}</span></div></div>', unsafe_allow_html=True)
         if st.button("Settings", key="nav_settings", use_container_width=True):
             go("settings")
 
 
+def live_events(child: dict) -> list[dict]:
+    """Every analysed event for this child, newest first, with its wall-clock time.
+
+    Events are stored per clip relative to the clip start, so the clip's upload
+    time is the anchor that puts them on the clock.
+    """
+    ana = load_analysis(child["id"])
+    out: list[dict] = []
+    for u in list_uploads(child["id"]):
+        res = ana.get(u["name"]) or {}
+        try:
+            base = datetime.fromisoformat(str(u.get("uploaded")))
+        except Exception:
+            base = datetime.fromtimestamp(u["path"].stat().st_mtime)
+        for ev in res.get("events", []):
+            try:
+                t = base + timedelta(seconds=float(ev.get("start") or 0))
+            except Exception:
+                continue
+            out.append({"t": t, "type": ev.get("type") or "", "start": ev.get("start"),
+                        "end": ev.get("end"), "clip": u["name"], "snapshot": ev.get("snapshot")})
+    out.sort(key=lambda e: e["t"], reverse=True)
+    return out
+
+
+def mon_session(child: dict) -> dict | None:
+    return st.session_state.get("mon")
+
+
+def start_monitoring(child: dict) -> None:
+    """Open a monitoring session on the most recent analysed clip."""
+    ups = list_uploads(child["id"])
+    if not ups:
+        st.session_state["mon_note"] = "Add a clip in Uploads first, then monitoring can run on it."
+        return
+    clip = ups[0]
+    res = (load_analysis(child["id"]) or {}).get(clip["name"]) or {}
+    try:
+        base = datetime.fromisoformat(str(clip.get("uploaded")))
+    except Exception:
+        base = datetime.fromtimestamp(clip["path"].stat().st_mtime)
+    evs = sorted(res.get("events", []), key=lambda e: float(e.get("start") or 0))
+    dur = float(res.get("duration") or 0) or 12.0
+    st.session_state["mon"] = {"clip": clip["name"], "path": str(clip["path"]), "base": base,
+                               "t0": time.time(), "duration": dur, "events": evs, "ended": False}
+    st.session_state.pop("mon_note", None)
+
+
+def stop_monitoring() -> None:
+    st.session_state.pop("mon", None)
+
+
+def mon_elapsed(mon: dict) -> float:
+    return max(0.0, min(time.time() - mon["t0"], float(mon.get("duration") or 12.0)))
+
+
+def mon_rows(child: dict, mon: dict | None) -> list[dict]:
+    """Events the session has reached so far, newest first."""
+    if not mon:
+        return live_events(child)
+    el = mon_elapsed(mon)
+    rows = []
+    for e in mon.get("events", []):
+        if float(e.get("start") or 0) <= el:
+            rows.append({"t": mon["base"] + timedelta(seconds=float(e.get("start") or 0)),
+                         "type": e.get("type") or "", "clip": mon["clip"]})
+    rows.sort(key=lambda r: r["t"], reverse=True)
+    return rows
+
+
+def kpi_html(rows: list[dict], mon: dict | None) -> str:
+    now = datetime.now()
+    cries_today = sum(1 for e in rows if e["type"] == "cry" and e["t"].date() == now.date())
+    last24 = [e for e in rows if now - e["t"] <= timedelta(hours=24)]
+    last = rows[0] if rows else None
+    if last:
+        last_val = f'{last["t"].strftime("%H:%M")} <small>{_h.escape(ev_label(last["type"]).lower())}</small>'
+        last_note = _h.escape(last["clip"])
+    else:
+        last_val, last_note = "— <small>none yet</small>", "Live and recorded"
+    if mon and not mon.get("ended"):
+        left = float(mon.get("duration") or 0) - mon_elapsed(mon)
+        mon_val = '<span style="color:#2F8F5B">Live</span>'
+        mon_note = f'{int(max(0, left))}s left of this clip'
+    elif mon:
+        mon_val, mon_note = "Finished", "That clip has finished"
+    else:
+        mon_val, mon_note = "Stopped", "Camera and microphone off"
+    cards = [("Cries today", str(cries_today),
+              "No crying recorded" if not cries_today else ("1 cry recorded" if cries_today == 1 else f"{cries_today} cries recorded")),
+             ("Last event", last_val, last_note),
+             ("Monitoring", mon_val, mon_note),
+             ("Events in 24 h", str(len(last24)),
+              "Nothing to review" if not last24 else ("1 event to review" if len(last24) == 1 else f"{len(last24)} events to review"))]
+    out = ""
+    for lab, val, note in cards:
+        out += f'<div class="card kpi"><div class="lab">{lab}</div><div class="val">{val}</div><div class="note">{note}</div></div>'
+    return out
+
+
+def events_html(rows: list[dict]) -> str:
+    if not rows:
+        return ('<div class="sect">Last events <span class="m">newest first</span></div>'
+                '<div class="empty" style="padding:22px 20px"><div class="sm">No events yet. When the baby cries or moves in a risky way, the event shows up here with its time and a snapshot.</div></div>')
+    body = ""
+    for e in rows[:6]:
+        body += (f'<div class="tlrow"><div style="flex:1;min-width:0"><div class="nm">{_h.escape(ev_label(e["type"]))}</div>'
+                 f'<div class="meta">{e["t"].strftime("%a %d %b, %H:%M")} · {_h.escape(e["clip"])}</div></div></div>')
+    return '<div class="sect">Last events <span class="m">newest first</span></div>' + body
+
+
+def _live_stats_body(child: dict) -> None:
+    mon = mon_session(child)
+    if mon and not mon.get("ended") and mon_elapsed(mon) >= float(mon.get("duration") or 0) - 0.05:
+        mon["ended"] = True
+        st.session_state["mon"] = mon
+    rows = mon_rows(child, mon)
+    st.markdown(f'<div class="kpirow">{kpi_html(rows, mon)}</div>', unsafe_allow_html=True)
+    with st.container(key="card_events"):
+        st.markdown(events_html(rows), unsafe_allow_html=True)
+
+
+@st.fragment(run_every=1.0)
+def live_stats_ticking(child: dict) -> None:
+    """Counters and event feed, refreshed once a second while monitoring."""
+    _live_stats_body(child)
+
+
 def page_live(child: dict) -> None:
-    k = st.columns(4)
-    cards = [("Cries today", "0", "No crying recorded"), ("Last event", "— <small>none yet</small>", "Live and recorded"),
-             ("Monitoring", "Stopped", "Camera and microphone off"), ("Events in 24 h", "0", "Nothing to review")]
-    for col, (lab, val, n) in zip(k, cards):
-        col.markdown(f'<div class="card kpi"><div class="lab">{lab}</div><div class="val">{val}</div><div class="note">{n}</div></div>', unsafe_allow_html=True)
-    st.markdown("<div style=\"height:0\"></div>", unsafe_allow_html=True)
+    mon = mon_session(child)
+    ups = list_uploads(child["id"])
+    pc = palette(child["gender"])
     left, right = st.columns([1.62, 1])
     with left:
         with st.container(key="card_cam"):
             st.markdown('<div class="sect">Camera <span class="m">crib camera</span></div>', unsafe_allow_html=True)
             src = child.get("source")
-            pc = palette(child["gender"])
             if src == "webcam":
                 st.camera_input("Webcam", label_visibility="collapsed")
                 st.caption("Stage 1 webcam gives still pictures. Continuous live video comes with the monitoring stage.")
-            elif src == "file" and list_uploads(child["id"]):
-                st.video(str(list_uploads(child["id"])[0]["path"]))
+            elif mon and Path(mon["path"]).exists():
+                st.video(mon["path"], autoplay=True, muted=True)
+            elif ups and src == "file":
+                st.video(str(ups[0]["path"]))
             else:
                 st.markdown(f'<div class="camph"><div><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin:0 auto">{icon("video", 20, pc["acc"], 1.8)}</div><div style="font-size:13.5px;font-weight:600;margin-top:10px">Camera preview appears here</div>'
                             '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Start monitoring, or analyse a recorded clip instead</div></div></div>', unsafe_allow_html=True)
     with right:
         with st.container(key="card_mon"):
-            pc = palette(child["gender"])
-            st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
-                        '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
+            if mon:
+                el = mon_elapsed(mon)
+                done = bool(mon.get("ended"))
+                head = "Session finished" if done else "Monitoring"
+                col = "#5C6675" if done else "#2F8F5B"
+                bg = "#EFF1F4" if done else "#E6F4EC"
+                ic = "check" if done else "camera"
+                note = ("That clip has finished. Counters above are final. Start again to replay it, or add a new clip."
+                        if done else "Playing the most recent clip through the detector. A browser cannot stream a camera to the server, so monitoring replays the last analysed clip.")
+                st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{bg};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon(ic, 20, col, 2.4)}</div>'
+                            f'<div class="big" style="color:{col}">{head}</div><div class="sm">{note}</div></div>', unsafe_allow_html=True)
+            else:
+                st.markdown(f'<div class="empty" style="padding:70px 10px 10px"><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin-bottom:14px">{icon("pause", 20, pc["acc"], 2.4)}</div>'
+                            '<div class="big">Nothing is being monitored</div><div class="sm">The camera and microphone are off. Start monitoring, or open Recorded to analyse a clip you already have.</div></div>', unsafe_allow_html=True)
             with st.container(horizontal=True, horizontal_alignment="center", gap="small", key="live_btns"):
-                if st.button("Start monitoring", type="primary", key="start_mon"):
-                    st.toast("Monitoring is a placeholder in stage 1. It arrives in stage 2.")
+                if mon and mon.get("ended"):
+                    if st.button("Start again", type="primary", key="start_mon"):
+                        start_monitoring(child)
+                        st.rerun()
+                elif mon:
+                    if st.button("Stop monitoring", key="stop_mon"):
+                        stop_monitoring()
+                        st.rerun()
+                else:
+                    if st.button("Start monitoring", type="primary", key="start_mon"):
+                        start_monitoring(child)
+                        st.rerun()
                 if st.button("Upload a clip", key="live_upload"):
                     go("uploads")
-            st.markdown('<div style="border-top:1px solid #EDEFF3;margin:60px -18px 0;padding:14px 18px;font-size:12px;color:#5C6675">Placeholder: monitoring is not built yet.</div>', unsafe_allow_html=True)
-    with st.container(key="card_events"):
-        st.markdown('<div class="sect">Last events <span class="m">newest first</span></div>'
-                    '<div class="empty" style="padding:22px 20px"><div class="sm">No events yet. When the baby cries or moves in a risky way, the event shows up here with its time and a snapshot.</div></div>', unsafe_allow_html=True)
+            if st.session_state.get("mon_note"):
+                st.markdown(f'<div style="border-top:1px solid #EDEFF3;margin:24px -18px 0;padding:14px 18px;font-size:12px;color:#B5557C">{_h.escape(st.session_state["mon_note"])}</div>', unsafe_allow_html=True)
+            elif mon:
+                st.markdown(f'<div style="border-top:1px solid #EDEFF3;margin:24px -18px 0;padding:14px 18px;font-size:12px;color:#5C6675">Replaying {_h.escape(mon["clip"])}. Camera streaming arrives in a later stage.</div>', unsafe_allow_html=True)
+    if mon and not mon.get("ended"):
+        live_stats_ticking(child)
+    else:
+        _live_stats_body(child)
 
 
 def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True) -> str:
@@ -1773,11 +1967,12 @@ def page_ask(child: dict) -> None:
             play = st.session_state.get("ask_play")
             if play:
                 pth = child_dir(child["id"]) / play["file"]
+                with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="ask_play_bar"):
+                    if st.button("Close player", key="ask_play_close"):
+                        st.session_state.ask_play = None
+                        st.rerun()
                 if pth.exists():
                     st.video(str(pth), start_time=int(play["start"]))
-                if st.button("Close player", key="ask_play_close"):
-                    st.session_state.ask_play = None
-                    st.rerun()
         with st.bottom:
             with st.columns(ASK_W)[1]:
                 attach_chip()
@@ -1850,12 +2045,16 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
                   or st.session_state.get("set_gender") != child["gender"])
         if _dirty:
             st.markdown('<div class="hsub" style="color:#B5557C;font-weight:600">Unsaved changes</div>', unsafe_allow_html=True)
+        elif st.session_state.get("set_child_saved"):
+            _sv = st.session_state["set_child_saved"]
+            st.markdown(f'<div class="hsub" style="color:#2F8F5B;font-weight:600">Saved at {_sv}</div>', unsafe_allow_html=True)
         if st.button("Save child details", type="primary", key="set_child_save"):
             child["name"] = nm.strip() or child["name"]
             child["age"] = int(age)
             child["unit"] = unit
             child["gender"] = st.session_state.pop("set_gender")
             save_user(u)
+            st.session_state["set_child_saved"] = datetime.now().strftime("%H:%M")
             st.toast("Child details saved.")
             st.rerun()
 
@@ -1875,14 +2074,15 @@ def _settings_body(u: dict, child: dict, head: bool = True) -> None:
             f1, f2 = st.columns(2)
             nm2 = f1.text_input("Name", placeholder="e.g. Grandma", key="set_m_name")
             rl2 = f2.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="set_m_rel")
-            if st.form_submit_button("Add person", type="primary", use_container_width=True):
+            _add_go = st.form_submit_button("Add person", type="primary", use_container_width=True)
+            if _add_go:
                 if nm2.strip() and rl2:
                     members.append({"name": nm2.strip(), "relation": rl2})
                     save_user(u)
                     st.toast("Person added.")
                     st.rerun()
                 else:
-                    st.toast("Fill in name and relation.")
+                    st.markdown('<div class="ferr">Fill in the name and choose who they are to the child.</div>', unsafe_allow_html=True)
 
     with st.container(key="card_set_sounds"):
         st.markdown('<div class="sect">Sounds</div><div class="hsub" style="margin-bottom:10px">Alert sounds play once monitoring exists (stage 2). Choices are saved now.</div>', unsafe_allow_html=True)
