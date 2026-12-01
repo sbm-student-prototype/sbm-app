@@ -1435,7 +1435,11 @@ def _live_stats_body(child: dict) -> None:
 @st.fragment(run_every=1.0)
 def live_stats_ticking(child: dict) -> None:
     """Counters and event feed, refreshed once a second while monitoring."""
+    mon = st.session_state.get("mon")
+    was_live = bool(mon) and not mon.get("ended")
     _live_stats_body(child)
+    if was_live and st.session_state.get("mon", {}).get("ended"):
+        st.rerun()  # full rerun so the status card and sidebar switch to Finished
 
 
 def page_live(child: dict) -> None:
