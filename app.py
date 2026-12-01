@@ -1347,6 +1347,9 @@ def start_monitoring(child: dict) -> None:
         return
     clip = ups[0]
     res = (load_analysis(child["id"]) or {}).get(clip["name"]) or {}
+    if not res:
+        with st.spinner("Analysing the clip first..."):
+            res = analyze_new_upload(child["id"], clip["name"]) or {}
     try:
         base = datetime.fromisoformat(str(clip.get("uploaded")))
     except Exception:
