@@ -48,8 +48,10 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stPopoverBody"]{direction:ltr!important;text-align:left!important}'
            '[data-testid="stPopoverBody"] [data-testid="stButton"]{display:block!important}'
            '[data-testid="stPopoverBody"] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important;text-align:left!important}'
-           # the shared header spans the full content width and its icons never wrap
-           '[class*="st-key-tbwrap"]{width:100%!important}'
+           # the shared header spans the full content width and its icons never wrap;
+           # Streamlit clamps the bar with max-width:100%, which cancelled the
+           # negative-margin full bleed and left dead space on the right
+           '[class*="st-key-tbwrap"]{width:auto!important;max-width:none!important}'
            '[class*="st-key-tb_icons"]{flex-wrap:nowrap!important}'
            # choice cards (boy/girl, camera source) are full-width cards, not text-sized buttons
            '[class*="st-key-pick_"] [data-testid="stButton"]>button,[class*="st-key-src_"] [data-testid="stButton"]>button{width:100%!important}'
