@@ -24,6 +24,10 @@ Events produced (same names the app already shows):
   stood_up   the child's box turns clearly taller than wide
   near_edge  the child's box centre sits in the outer margin of the frame
   left_crib  the child was present, then absent for a few seconds
+  danger     stood up while near the edge (the fall-risk combination)
+  fell       the child vanished and reappeared clearly lower, moving down fast
+             (heuristic: a careful climb-down can look the same; reported as a
+             prototype signal, not a measurement)
 
 Movement and stood-up probabilities come from logistic fits measured on 10
 open-licence test clips (2 Dec 2026; 181 movement samples, 156 posture
@@ -46,12 +50,14 @@ EDGE_MARGIN = 0.18    # centre within the outer 18% of the frame width
 MIN_EVENT_S = 1.0     # an event must hold for at least this long
 ABSENT_S = 3.0        # absence this long after presence means out of the crib
 MIN_BOX_H = 0.10      # child box must be at least this tall in the frame
-MIN_SCORE = 0.50      # box must carry this much person score to count as the child
+MIN_SCORE = 0.35      # box must carry this much person score to count as the child
+                   # (matches the detector floor SCORE_MIN; the cat/dog class guard
+                   # stays the real animal defence: cats measure 0.001-0.21)
 MIN_RUN = 3           # presence must hold for 3 samples before it counts
 MIN_PRESENT_SHARE = 0.25  # child must be seen in this share of samples to report events
 P_EVENT = 0.5         # calibrated probability that opens a movement/stood-up event
 
-_INPUT = 320
+_INPUT = 416  # the published YOLOX 2022nov input size; 320 missed small persons
 _PERSON, _CAT, _DOG = 0, 15, 16  # COCO class indices
 
 # Logistic fits from the labelled validation clips (see module docstring).
@@ -381,6 +387,54 @@ def crib_events(samples: list[tuple]) -> list[dict]:
             end = last + 0.5 + (2.5 if back is None else max(1.0, min(back - last, 2.5)))
             events.append({"type": "left_crib", "start": round(last + 0.5, 1),
                            "end": round(end, 1), "confidence": round(conf, 2)})
+
+    # danger: stood up while near the edge. Built from the two measured
+    # signals above; on a crib-filling camera the frame edge is the crib edge.
+    def _overlap(a, b):
+        return min(a["end"], b["end"]) - max(a["start"], b["start"])
+    stood = [e for e in events if e["type"] == "stood_up"]
+    edges = [e for e in events if e["type"] == "near_edge"]
+    for se in stood:
+        for ee in edges:
+            ov = _overlap(se, ee)
+            if ov >= MIN_EVENT_S:
+                events.append({"type": "danger",
+                               "start": round(max(se["start"], ee["start"]), 1),
+                               "end": round(min(se["end"], ee["end"]), 1),
+                               "confidence": round(min(se["confidence"], ee["confidence"]), 2)})
+
+    # fell: presence run ends, and within FALL_GAP_S a child box reappears
+    # clearly lower and keeps moving down fast. Heuristic, n=1 clip so far.
+    FALL_GAP_S = 8.0
+    FALL_DROP = 0.10      # centre must reappear at least this much lower (frame fraction)
+    FALL_SPEED = 0.02     # median downward centre travel per sample after reappearance
+    for run in present:
+        last_i = run[-1]
+        last_s = samples[last_i]
+        if last_s[1] is None:
+            continue
+        fh = last_s[4] or 480.0
+        last_cy = (last_s[1][1] + last_s[1][3]) / 2 / fh
+        after = [(i, s) for i, s in enumerate(samples)
+                 if 0.5 <= s[0] - last_s[0] <= FALL_GAP_S and is_child(s)]
+        if not after:
+            continue
+        ri, rs = after[0]
+        re_cy = (rs[1][1] + rs[1][3]) / 2 / fh
+        if re_cy - last_cy < FALL_DROP:
+            continue
+        traj = [s for _i, s in after[:6]]
+        dys = [((b[1][1] + b[1][3]) / 2 - (a[1][1] + a[1][3]) / 2) / fh
+               for a, b in zip(traj, traj[1:])]
+        if not dys or float(np.median(dys)) < FALL_SPEED:
+            continue
+        conf = float(np.mean([s[2] for _i, s in after[:4]]))
+        events.append({"type": "fell", "start": round(last_s[0] + 0.3, 1),
+                       "end": round(traj[-1][0] + 0.3, 1),
+                       "confidence": round(conf, 2)})
+        # the fall explains this absence: drop a left_crib that starts inside it
+        events = [e for e in events
+                  if not (e["type"] == "left_crib" and last_s[0] - 1.0 <= e["start"] <= traj[-1][0] + 1.0)]
 
     events.sort(key=lambda e: e["start"])
     return events

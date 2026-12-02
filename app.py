@@ -230,6 +230,8 @@ EVENT_LABEL = {
     "stood_up": "Stood up",
     "near_edge": "Near the edge",
     "left_crib": "Left the crib",
+    "danger": "Danger: stood up near the edge",
+    "fell": "Fell",
 }
 EVENT_PHRASE = {
     "cry": "crying",
@@ -237,6 +239,8 @@ EVENT_PHRASE = {
     "stood_up": "the child standing up",
     "near_edge": "the child near the edge",
     "left_crib": "the child leaving the crib",
+    "danger": "the child standing up near the edge",
+    "fell": "the child falling",
 }
 
 
@@ -311,7 +315,7 @@ def answer_question(q: str, child_id: str, attach: str | None) -> dict:
         return {"text": "There are no analysed clips yet. Upload a clip in Uploads (or attach one here) and its events can be searched.", "chips": []}
     cry = [e for e in evs if e["type"] == "cry"]
     mov = [e for e in evs if e["type"] == "movement"]
-    child = [e for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib")]
+    child = [e for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib", "danger", "fell")]
 
     def chips(sel):
         return [{"label": f"{fmt_t(e['start'])} to {fmt_t(e['end'])}", "file": e["file"], "start": e["start"]} for e in sel]
@@ -334,7 +338,8 @@ def answer_question(q: str, child_id: str, attach: str | None) -> dict:
         return {"text": f"Crying detected {noun}{where}. Tap a time to play that part.", "chips": chips(cry)}
     said = {"cry": "Crying was detected", "movement": "Movement was detected",
             "stood_up": "Standing up was detected", "near_edge": "The child was near the edge",
-            "left_crib": "The child left the crib"}
+            "left_crib": "The child left the crib",
+            "danger": "Danger: the child stood up near the edge", "fell": "The child fell"}
 
     def only(kind: str, none_text: str) -> dict:
         sel = [e for e in evs if e["type"] == kind]
@@ -1621,7 +1626,7 @@ def page_uploads(child: dict) -> None:
                         evs = an.get("events", [])
                         cry = sum(1 for e in evs if e["type"] == "cry")
                         mov = sum(1 for e in evs if e["type"] == "movement")
-                        chd = sum(1 for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib"))
+                        chd = sum(1 for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib", "danger", "fell"))
                         bits = ([f"{cry} cry"] if cry else []) + ([f"{mov} movement"] if mov else []) + ([f"{chd} child position"] if chd else [])
                         dur = f" · {fmt_t(an['duration'])}" if an.get("duration") else ""
                         meta = f"{u['uploaded'].replace('T', ' ')}{dur} · {u['size'] / 1e6:.1f} MB · {len(evs)} events" + (f" ({', '.join(bits)})" if bits else "")
