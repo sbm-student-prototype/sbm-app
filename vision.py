@@ -30,7 +30,7 @@ SCORE_MIN = 0.35      # detector score below this is treated as "no child"
 SAMPLE_HZ = 2.0       # frames per second fed to the detector
 MAX_SAMPLES = 160     # cap so a long clip cannot stall the free hosting
 EDGE_MARGIN = 0.18    # centre within the outer 18% of the frame width
-RISE_RATIO = 1.30     # box this much taller than its own baseline counts as up
+ORIENT_MIN = 8.0      # landmark body-axis vertical/horizontal span ratio that counts as upright
 MIN_EVENT_S = 1.0     # an event must hold for at least this long
 ABSENT_S = 3.0        # absence this long after presence means out of the crib
 MIN_BOX_H = 0.10      # child box must be at least this tall in the frame
@@ -96,10 +96,10 @@ class _Cv5PersonDet:
         if not scores or not boxes:
             return np.empty((0, 5))
         score = 1 / (1 + np.exp(-np.clip(scores[0][0, :, 0].astype(np.float64), -100, 100)))
-        delta = boxes[0][0, :, 0:4]
+        delta = boxes[0][0, :, 0:12]
         scale = max(w, h)
         cxy = delta[:, :2] / self.input_size
-        wh = delta[:, 2:] / self.input_size
+        wh = delta[:, 2:4] / self.input_size
         xy1 = (cxy - wh / 2 + self.anchors) * scale
         xy2 = (cxy + wh / 2 + self.anchors) * scale
         rects = np.concatenate([xy1, xy2], axis=1)
@@ -108,13 +108,20 @@ class _Cv5PersonDet:
         if len(keep) == 0:
             return np.empty((0, 5))
         keep = np.array(keep).reshape(-1)
-        return np.c_[rects[keep].reshape(-1, 4), score[keep].reshape(-1, 1)]
+        # 4 body landmarks (hip, full body, shoulder, upper body): the box itself is
+        # a fixed-size window, so body orientation comes from these points
+        lm = boxes[0][0, keep, 4:12].reshape(-1, 4, 2) / self.input_size
+        lm = (lm + self.anchors[keep][:, None, :]) * scale
+        lm -= np.array([left / ratio, top / ratio])
+        return np.c_[rects[keep].reshape(-1, 4), lm.reshape(-1, 8), score[keep].reshape(-1, 1)]
 
 
 def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
     """Run the detector over sampled frames.
 
-    Returns [(t, box|None, score, frame_width, frame_height)].
+    Returns [(t, box|None, score, frame_width, frame_height, orient|None)].
+    orient is the body-axis vertical/horizontal span ratio from the landmarks:
+    near 0 when lying, large when upright.
     """
     det = _detector()
     if det is None:
@@ -147,9 +154,13 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
             fw, fh = frame.shape[1], frame.shape[0]
             if len(res):
                 best = res[int(np.argmax(res[:, -1]))]
-                out.append((round(t, 2), tuple(float(v) for v in best[:4]), float(best[-1]), fw, fh))
+                lm = best[4:12].reshape(4, 2)
+                vspan = float(lm[:, 1].max() - lm[:, 1].min())
+                hspan = float(lm[:, 0].max() - lm[:, 0].min())
+                orient = vspan / max(hspan, 1.0)
+                out.append((round(t, 2), tuple(float(v) for v in best[:4]), float(best[-1]), fw, fh, round(orient, 2)))
             else:
-                out.append((round(t, 2), None, 0.0, fw, fh))
+                out.append((round(t, 2), None, 0.0, fw, fh, None))
         idx += 1
     cap.release()
     return out
@@ -201,18 +212,22 @@ def crib_events(samples: list[tuple]) -> list[dict]:
         sub = [samples[i] for i in run if samples[i][1] is not None]
         if len(sub) < 2:
             continue
-        heights = [b[1][3] - b[1][1] for b in sub]
-        base_h = float(np.median(heights)) or 1.0
         score = float(np.mean([b[2] for b in sub]))
 
-        # stood up: box clearly taller than this presence run's own baseline
-        for r in _runs(sub, lambda s: (s[1][3] - s[1][1]) / base_h >= RISE_RATIO):
+        # stood up: the detector's box is a fixed-size window, so height ratios
+        # say nothing. The 4 body landmarks do carry posture: lying spreads them
+        # horizontally (ratio ~0.04-0.4 on validation clips), sitting reaches ~4,
+        # held upright ~5, standing/walking sits at ~8 and above. The body-axis
+        # span ratio is smoothed over 3 samples and must hold for MIN_EVENT_S.
+        ori = [s[5] if s[5] is not None else 0.0 for s in sub]
+        smooth = [float(np.median(ori[max(0, i - 1):i + 2])) for i in range(len(ori))]
+        for r in _runs(sub, lambda s: smooth[sub.index(s)] >= ORIENT_MIN):
             seg = [sub[j] for j in r if sub[j][1] is not None]
             if not seg:
                 continue
             t0, t1 = seg[0][0], seg[-1][0]
             if t1 - t0 + 0.5 >= MIN_EVENT_S:
-                peak = max((s[1][3] - s[1][1]) / base_h for s in seg)
+                peak = max(smooth[sub.index(s)] for s in seg)
                 conf = min(0.95, (0.5 + 0.5 * min(1.0, (peak - 1) / 0.5)) * (0.6 + 0.4 * score))
                 events.append({"type": "stood_up", "start": round(t0, 1),
                                "end": round(t1 + 0.5, 1), "confidence": round(conf, 2)})
