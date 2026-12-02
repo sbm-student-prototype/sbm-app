@@ -623,7 +623,7 @@ def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str |
 html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;color:#12161F}}
 header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stAppToolbar],[data-testid=stToolbarActions],[data-testid=stStatusWidget],[data-testid=stAppDeployButton],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
 @media (max-width:640px){{
-  .st-key-tbwrap{{padding:0 12px!important;height:56px!important;min-height:56px!important;margin:0 -14px 10px!important}}
+  .st-key-tbwrap.st-key-tbwrap{{padding:0 12px!important;height:56px!important;min-height:56px!important;margin:0 -14px 10px!important}}
   .st-key-tb_members,.st-key-tb_add{{display:none!important}}
   .st-key-tbwrap .crumb{{font-size:12px!important}}
   .dayrow{{flex-wrap:wrap!important;height:auto!important;padding-top:10px!important;padding-bottom:10px!important}}
@@ -642,7 +642,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stAppViewContainer]{{margin-left:0!important}}
 /* with the sidebar space reclaimed the bar's -26px bleed overshoots by 12px on
    each side; -14px lands it exactly on the main column's edges */
-.st-key-tbwrap{{margin:0 -14px 10px!important}}
+.st-key-tbwrap.st-key-tbwrap{{margin:0 -14px 10px!important}}
 }}
 /* on a desktop the sidebar is always there: it can never end up collapsed or empty on any page */
 @media (min-width: 769px){{
