@@ -48,6 +48,10 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stPopoverBody"]{direction:ltr!important;text-align:left!important}'
            '[data-testid="stPopoverBody"] [data-testid="stButton"]{display:block!important}'
            '[data-testid="stPopoverBody"] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important;text-align:left!important}'
+           # Streamlit centers the label inside the button's inner div; on an RTL
+           # document that reads as right-aligned, so pin the inner div left too
+           '[data-testid="stPopoverBody"] [data-testid="stButton"]>button>div{justify-content:flex-start!important;width:100%!important}'
+           '[data-testid="stPopoverBody"] [data-testid="stButton"]>button p{text-align:left!important;margin:0!important}'
            # the shared header spans the full content width and its icons never wrap;
            # Streamlit clamps the bar with max-width:100%, which cancelled the
            # negative-margin full bleed and left dead space on the right
