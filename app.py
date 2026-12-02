@@ -43,6 +43,16 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stButton"]>button p,[data-testid="stFormSubmitButton"]>button p{white-space:nowrap!important}'
            # choice cards (boy/girl, camera source) are full-width cards, not text-sized buttons
            '[class*="st-key-pick_"] [data-testid="stButton"]>button,[class*="st-key-src_"] [data-testid="stButton"]>button{width:100%!important}'
+           # the Add-child dialog source list: same full-width stacked cards (keys are ac_src_*)
+           '[class*="st-key-ac_src_"] [data-testid="stButton"]{display:block!important}'
+           '[class*="st-key-ac_src_"] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important;text-align:left!important}'
+           # Uploads rows: the transparent button covers its whole row, so tapping a row picks the clip
+           '[class*="st-key-upsel_"]{position:relative;margin:0 -18px!important}'
+           '[class*="st-key-recsel_"]{position:relative;margin:0 -18px!important}'
+           '[class*="st-key-recsel_"] [data-testid="stButton"]{position:absolute!important;inset:0;z-index:2;display:block!important}'
+           '[class*="st-key-recsel_"] [data-testid="stButton"]>button{width:100%!important;height:100%!important;min-height:0!important;opacity:0!important;cursor:pointer!important;padding:0!important}'
+           '[class*="st-key-upsel_"] [data-testid="stButton"]{position:absolute!important;inset:0;z-index:2;display:block!important}'
+           '[class*="st-key-upsel_"] [data-testid="stButton"]>button{width:100%!important;height:100%!important;min-height:0!important;opacity:0!important;cursor:pointer!important;padding:0!important}'
            '[data-testid="stFormSubmitButton"]{width:100%!important}'
            # the sidebar keeps its full-width, left-aligned nav rows
            '[data-testid=stSidebar] [data-testid="stButton"]{display:block!important}'
@@ -206,6 +216,35 @@ def play_path(child_id: str, name: str, original) -> str:
         if p.exists():
             return str(p)
     return str(original)
+
+
+def poster_b64(child_id: str, u: dict) -> str | None:
+    """First real frame of a clip as a small JPEG data URI, cached next to the clip."""
+    import base64
+    d = child_dir(child_id)
+    pd = d / "posters"
+    pp = pd / (re.sub(r"[^A-Za-z0-9._-]", "_", u["name"]) + ".jpg")
+    if not pp.exists():
+        try:
+            import cv2
+            pd.mkdir(exist_ok=True)
+            cap = cv2.VideoCapture(str(u["path"]))
+            fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            n = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(min(n * 0.1, fps)))  # 1s in: first frames are often black
+            ok, fr = cap.read()
+            if not ok:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, fr = cap.read()
+            cap.release()
+            if not ok:
+                return None
+            h, w = fr.shape[:2]
+            fr = cv2.resize(fr, (160, max(1, int(h * 160 / w))))
+            cv2.imwrite(str(pp), fr, [cv2.IMWRITE_JPEG_QUALITY, 72])
+        except Exception:
+            return None
+    return "data:image/jpeg;base64," + base64.b64encode(pp.read_bytes()).decode()
 
 
 def fmt_t(sec) -> str:
@@ -1594,10 +1633,13 @@ def page_live(child: dict) -> None:
             _events_body(child)
 
 
-def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True) -> str:
+def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True, img: str | None = None, selected: bool = False) -> str:
     chip = {"analysed": "calm", "analysing": "neutral", "waiting": "neutral", "stored": "neutral"}[status]
     lock = f'<span class="lockchip">{icon("lock", 11, "#7A8496", 2)}{"read-only" if intact else "check file"}</span>'
-    return (f'<div class="uprow"><div class="thumb">{thumb_svg(kind)}</div><div style="flex:1;min-width:0"><div class="nm">{name}</div><div class="mt">{meta}</div></div>'
+    thumb = (f'<img src="{img}" style="width:100%;height:100%;object-fit:cover;display:block">' if img
+             else thumb_svg(kind))
+    sel = "border-left:3px solid #3C5A78;background:#F3F6FA;" if selected else ""
+    return (f'<div class="uprow" style="{sel}"><div class="thumb">{thumb}</div><div style="flex:1;min-width:0"><div class="nm">{name}</div><div class="mt">{meta}</div></div>'
             f'<span class="chip {chip}">{status}</span>{lock}</div>')
 
 
@@ -1614,12 +1656,16 @@ def page_uploads(child: dict) -> None:
         with st.container(key="card_uplist"):
             n = len(DEMO_UPLOADS) if demo_on() else len(ups)
             st.markdown(f'<div class="sect">Uploaded videos <span class="m">{n} files</span></div>', unsafe_allow_html=True)
-            rows = ""
             if demo_on():
                 rows = "".join(uprow(*r) for r in DEMO_UPLOADS)
-            else:
+                st.markdown(f'<div style="margin:10px -18px 0">{rows}</div>', unsafe_allow_html=True)
+            elif ups:
                 ans = load_analysis(child["id"])
-                for u in ups:
+                names = [u["name"] for u in ups]
+                pick0 = st.session_state.get("up_pick")
+                if pick0 not in names:
+                    pick0 = names[0]
+                for i, u in enumerate(ups):
                     intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
                     an = ans.get(u["name"])
                     if an is not None:
@@ -1630,11 +1676,16 @@ def page_uploads(child: dict) -> None:
                         bits = ([f"{cry} cry"] if cry else []) + ([f"{mov} movement"] if mov else []) + ([f"{chd} child position"] if chd else [])
                         dur = f" · {fmt_t(an['duration'])}" if an.get("duration") else ""
                         meta = f"{u['uploaded'].replace('T', ' ')}{dur} · {u['size'] / 1e6:.1f} MB · {len(evs)} events" + (f" ({', '.join(bits)})" if bits else "")
-                        rows += uprow(u["name"], meta, "analysed", "cry" if cry else "calm", intact)
+                        row = uprow(u["name"], meta, "analysed", "cry" if cry else "calm", intact,
+                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0))
                     else:
-                        rows += uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact)
-            if rows:
-                st.markdown(f'<div style="margin:10px -18px 0">{rows}</div>', unsafe_allow_html=True)
+                        row = uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact,
+                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0))
+                    with st.container(key=f"upsel_{i}"):
+                        st.markdown(row, unsafe_allow_html=True)
+                        if st.button(u["name"], key=f"upselbtn_{i}"):
+                            st.session_state.up_pick = u["name"]
+                            st.rerun()
             else:
                 st.markdown('<div class="empty"><div class="sm">Nothing here yet. Use Add clips above to add a public or test clip.</div></div>', unsafe_allow_html=True)
             st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing adds events; it never changes the file.</div>', unsafe_allow_html=True)
@@ -1652,7 +1703,9 @@ def page_uploads(child: dict) -> None:
         if ups and not demo_on():
             with st.container(key="card_uplay"):
                 names = [u["name"] for u in ups]
-                pick = st.selectbox("Play", names, label_visibility="collapsed")
+                pick = st.session_state.get("up_pick")
+                if pick not in names:
+                    pick = names[0]
                 u = ups[names.index(pick)]
                 st.video(play_path(child["id"], u["name"], u["path"]))
                 intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
@@ -1738,47 +1791,47 @@ def page_recorded(child: dict) -> None:
             rel = "Today" if _dd0 == 0 else ("Yesterday" if _dd0 == 1 else title)
         day_nav(len(dl), title + demo_badge(), f"{i+1} of {len(dl)} days. Recorded events never mix with Live.", rel)
         left, right = st.columns([1.75, 1])
+        # two cards: left lists this day's clips, right shows the selected one
+        if kind == "demo":
+            clips = [("crib_friday_night.mp4", "00:28 · 22:40 · 4 events", "analysed", "cry"),
+                     ("crib_saturday_morning.mp4", "00:19 · 06:15 · 2 events", "analysed", "warn")] if i == 0 else []
+            names = [c[0] for c in clips]
+        else:
+            clips = [(u["name"], None, None, None) for u in d[1]]
+            names = [u["name"] for u in d[1]]
+        pick = st.session_state.get("rec_pick")
+        if pick not in names:
+            pick = names[0] if names else None
         with left:
-            with st.container(key="card_tl"):
+            with st.container(key="card_clips"):
+                if (kind == "demo" and i == 0) or kind == "real":
+                    st.markdown('<div class="sect">Clips on this day</div>', unsafe_allow_html=True)
                 if kind == "demo" and i == 0:
-                    rows = ""
-                    for t, nm, meta2, k2, tag in DEMO_EVENTS:
-                        tg = ' <span class="chip corr">corrected</span>' if tag else ""
-                        rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{t}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
-                                 f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div><span style="font-size:13px;font-weight:650;color:#3C4655">Edit</span></div>')
-                    st.markdown(f'<div class="sect">Timeline <span class="m">4 events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                    for j, (nm, meta, stt, kk) in enumerate(clips):
+                        sel = nm == pick
+                        with st.container(key=f"recsel_{j}"):
+                            st.markdown(uprow(nm, meta, stt, kk, selected=sel), unsafe_allow_html=True)
+                            if st.button(nm, key=f"recselbtn_{j}"):
+                                st.session_state.rec_pick = nm; st.rerun()
                 elif kind == "real":
-                    ans = load_analysis(child["id"])
-                    revs = []
-                    for u0 in d[1]:
-                        an0 = ans.get(u0["name"])
-                        for e in (an0 or {}).get("events", []):
-                            revs.append({**e, "file": u0["name"]})
-                    revs.sort(key=lambda e: (e["file"], e["start"]))
-                    if revs:
-                        rows = ""
-                        for e in revs:
-                            k2 = ev_kind(e["type"])
-                            nm = ev_label(e["type"])
-                            _conf_label = {"cry": "cry probability", "movement": "movement probability", "stood_up": "stand-up probability"}.get(e["type"], "detector score")
-                            conf = f" · {_conf_label} {e['confidence']}" if e.get("confidence") else ""
-                            meta2 = f"{fmt_t(e['start'])} to {fmt_t(e['end'])}{conf} · {e['file']}"
-                            tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
-                            rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
-                                     f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
-                        st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
-                        st.markdown('<div class="m" style="font-size:12px;margin-top:4px">Cry probability is a YAMNet classifier output (AudioSet-calibrated, not crib-calibrated). Movement and stand-up probabilities are fitted on 10 open test clips; measured per-frame accuracy about 73% and 84%. Detector score is the YOLOX person score.</div>', unsafe_allow_html=True)
-                        labels = [f"{fmt_t(e['start'])} to {fmt_t(e['end'])} {ev_label(e['type'])} · {e['file']}" for e in revs]
-                        nonce = st.session_state.get("rec_edit_nonce", 0)
-                        pick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i: "Correct an event..." if i is None else labels[i], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")
-                        if pick is not None:
-                            st.session_state.rec_edit = revs[pick]
-                        if st.session_state.get("rec_edit"):
-                            edit_event_dialog(child["id"], st.session_state.rec_edit)
-                    else:
-                        st.markdown('<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">No events read from this day\'s clips yet. Analysed clips list their events here.</div></div>', unsafe_allow_html=True)
+                    ans2 = load_analysis(child["id"])
+                    for j, u in enumerate(d[1]):
+                        an = ans2.get(u["name"])
+                        if an is not None:
+                            evs = an.get("events", [])
+                            cry = any(e["type"] == "cry" for e in evs)
+                            dur = f"{fmt_t(an['duration'])} · " if an.get("duration") else ""
+                            row = uprow(u["name"], f"{dur}{u['size']//1024} KB · {len(evs)} events", "analysed", "cry" if cry else "calm",
+                                        img=poster_b64(child["id"], u), selected=(u["name"] == pick))
+                        else:
+                            row = uprow(u["name"], f'{u["size"]//1024} KB', "stored",
+                                        img=poster_b64(child["id"], u), selected=(u["name"] == pick))
+                        with st.container(key=f"recsel_{j}"):
+                            st.markdown(row, unsafe_allow_html=True)
+                            if st.button(u["name"], key=f"recselbtn_{j}"):
+                                st.session_state.rec_pick = u["name"]; st.rerun()
                 else:
-                    st.markdown('<div class="sect">Timeline <span class="m">0 events</span></div><div class="empty"><div class="sm">Demo data only has event details for the newest day.</div></div>', unsafe_allow_html=True)
+                    st.markdown('<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>', unsafe_allow_html=True)
             if kind == "demo" and i == 0:
                 with st.container(key="card_hours"):
                     hrs = [0.1,0.1,0.1,0.2,0.2,0.8,0.5,0.3,0.55,0.12,0.1,0.1,0.12,0.15,0.12,0.18,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]
@@ -1788,24 +1841,49 @@ def page_recorded(child: dict) -> None:
                                 f'<div style="display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:12px">{bars}</div>'
                                 '<div style="display:flex;justify-content:space-between;font-size:11px;color:#8A93A3;margin-top:6px"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>', unsafe_allow_html=True)
         with right:
-            with st.container(key="card_clips"):
-                if kind == "demo" and i == 0:
-                    body = uprow("crib_friday_night.mp4", "00:28 · 22:40 · 4 events", "analysed", "cry") + uprow("crib_saturday_morning.mp4", "00:19 · 06:15 · 2 events", "analysed", "warn")
-                elif kind == "real":
-                    ans2 = load_analysis(child["id"])
-                    body = ""
-                    for u in d[1]:
-                        an = ans2.get(u["name"])
-                        if an is not None:
-                            evs = an.get("events", [])
-                            cry = any(e["type"] == "cry" for e in evs)
-                            dur = f"{fmt_t(an['duration'])} · " if an.get("duration") else ""
-                            body += uprow(u["name"], f"{dur}{u['size']//1024} KB · {len(evs)} events", "analysed", "cry" if cry else "calm")
-                        else:
-                            body += uprow(u["name"], f'{u["size"]//1024} KB', "saved")
-                else:
-                    body = '<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>'
-                st.markdown(f'<div class="sect">Clips on this day</div><div style="margin:10px -18px 0">{body}</div>', unsafe_allow_html=True)
+            with st.container(key="card_recplay"):
+                if kind == "demo":
+                    st.markdown(f'<div style="margin:-4px -18px 10px;height:130px;background:#EFE9E1;border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center">{icon("play", 26, "#8A8274", 1.8)}</div>'
+                                f'<div style="font-size:14px;font-weight:650">{pick or ""} <span class="lockchip" style="float:right">original</span></div>', unsafe_allow_html=True)
+                    if pick == "crib_friday_night.mp4":
+                        erows = ""
+                        for t, nm, meta2, k2, tag in DEMO_EVENTS:
+                            tg = ' <span class="chip corr">corrected</span>' if tag else ""
+                            erows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{t}</span>'
+                                      f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
+                        st.markdown(f'<div class="sect">What happened <span class="m">4 events · demo data</span></div><div class="tl" style="margin-top:8px">{erows}</div>', unsafe_allow_html=True)
+                    else:
+                        st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">Demo clip details are only filled for the Friday clip.</div></div>', unsafe_allow_html=True)
+                elif kind == "real" and pick is not None:
+                    u0 = next(u for u in d[1] if u["name"] == pick)
+                    st.video(play_path(child["id"], u0["name"], u0["path"]))
+                    intact = bool(u0["sha"]) and sha256(u0["path"]) == u0["sha"]
+                    st.markdown(f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 14, "#2C7A52", 2.4)} {"Unchanged since upload" if intact else "File changed since upload"}</div>', unsafe_allow_html=True)
+                    an = load_analysis(child["id"]).get(pick)
+                    revs = [{**e, "file": pick} for e in (an or {}).get("events", [])]
+                    revs.sort(key=lambda e: e["start"])
+                    if revs:
+                        rows = ""
+                        for e in revs:
+                            k2 = ev_kind(e["type"])
+                            nm = ev_label(e["type"])
+                            _conf_label = {"cry": "cry probability", "movement": "movement probability", "stood_up": "stand-up probability"}.get(e["type"], "detector score")
+                            conf = f" · {_conf_label} {e['confidence']}" if e.get("confidence") else ""
+                            meta2 = f"{fmt_t(e['start'])} to {fmt_t(e['end'])}{conf}"
+                            tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
+                            rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span>'
+                                     f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
+                        st.markdown(f'<div class="sect">What happened <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                        st.markdown('<div class="m" style="font-size:12px;margin-top:4px">Cry probability is a YAMNet classifier output (AudioSet-calibrated, not crib-calibrated). Movement and stand-up probabilities are fitted on 10 open test clips; measured per-frame accuracy about 73% and 84%. Detector score is the YOLOX person score.</div>', unsafe_allow_html=True)
+                        labels = [f"{fmt_t(e['start'])} to {fmt_t(e['end'])} {ev_label(e['type'])}" for e in revs]
+                        nonce = st.session_state.get("rec_edit_nonce", 0)
+                        epick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i2: "Correct an event..." if i2 is None else labels[i2], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")
+                        if epick is not None:
+                            st.session_state.rec_edit = revs[epick]
+                        if st.session_state.get("rec_edit"):
+                            edit_event_dialog(child["id"], st.session_state.rec_edit)
+                    else:
+                        st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">No events read from this clip yet.</div></div>', unsafe_allow_html=True)
         return
     hc = st.columns([6, 3.6])
     hc[0].markdown(f'<div class="h1">Recorded{demo_badge()}</div><div class="hsub"></div>', unsafe_allow_html=True)
