@@ -1685,12 +1685,14 @@ def page_recorded(child: dict) -> None:
                             k2 = ev_kind(e["type"])
                             nm = ev_label(e["type"])
                             dur = max(0.1, e["end"] - e["start"])
-                            conf = f" · detector score {e['confidence']}" if e.get("confidence") else ""
+                            _conf_label = {"cry": "cry probability", "movement": "movement probability", "stood_up": "stand-up probability"}.get(e["type"], "detector score")
+                            conf = f" · {_conf_label} {e['confidence']}" if e.get("confidence") else ""
                             meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
                             tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
                             rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
                                      f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
                         st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
+                        st.markdown('<div class="m" style="font-size:12px;margin-top:4px">Cry probability is a YAMNet classifier output (AudioSet-calibrated, not crib-calibrated). Movement and stand-up probabilities are fitted on 10 open test clips; measured per-frame accuracy about 73% and 84%. Detector score is the YOLOX person score.</div>', unsafe_allow_html=True)
                         labels = [f"{fmt_t(e['start'])} {ev_label(e['type'])} · {e['file']}" for e in revs]
                         nonce = st.session_state.get("rec_edit_nonce", 0)
                         pick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i: "Correct an event..." if i is None else labels[i], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")

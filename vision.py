@@ -1,21 +1,34 @@
 """Child detection and crib events for the Smart Baby Monitor prototype.
 
-The detector is the MediaPipe person detector published in the OpenCV Zoo
-(models/person_detection_mediapipe_2023mar.onnx, Apache 2.0). It runs through
-the OpenCV that is already installed, so there is no extra package, no model
-download at runtime and no network call.
+The detector is YOLOX from the OpenCV Zoo
+(models/object_detection_yolox_2022nov.onnx, Apache 2.0), a general 80-class
+object detector. It runs through the OpenCV that is already installed, so
+there is no extra package, no model download at runtime and no network call.
 
-What this detector is and is not: it is a general person detector, trained on
-people at conversational distance in normal light. A crib camera is the hard
-case, because the child is close, small, partly under a blanket and often lit
-by infrared. Confidence therefore reads lower here than in a room scene, and a
-miss is possible. Every event keeps the detector score it came from, and the
-app states this limit instead of implying a medical guarantee.
+It replaced the earlier MediaPipe person detector, which measured as unable to
+tell cats from babies: a playing cat scored up to 1.00 as "person". On the
+validation clips YOLOX scores cats 0.001-0.21 as person (and correctly reports
+"cat" at 0.89-0.93) while babies score 0.77-0.94. As a second guard, a frame
+where the cat or dog class outscores the person class is treated as no child.
+
+What this detector is and is not: it is a general object detector trained on
+everyday photos (COCO), not on crib cameras. A crib is the hard case: the
+child is close, small, partly under a blanket and often lit by infrared.
+Confidence therefore reads lower here than in a room scene, and a miss is
+possible. Every event keeps the detector score or calibrated probability it
+came from, and the app states this limit instead of implying a medical
+guarantee.
 
 Events produced (same names the app already shows):
-  stood_up   the child's box grows clearly taller than its own baseline
+  movement   sustained movement while the child is present
+  stood_up   the child's box turns clearly taller than wide
   near_edge  the child's box centre sits in the outer margin of the frame
-  left_crib  the child was present, then absent for 2.5 s or more
+  left_crib  the child was present, then absent for a few seconds
+
+Movement and stood-up probabilities come from logistic fits measured on 10
+open-licence test clips (2 Dec 2026; 181 movement samples, 156 posture
+samples). Leave-one-clip-out per-sample accuracy measured on those clips:
+movement 0.73, stood_up 0.84. Small sample, prototype-grade numbers.
 """
 from __future__ import annotations
 
@@ -24,107 +37,110 @@ from pathlib import Path
 
 import numpy as np
 
-MODEL = Path(__file__).with_name("models") / "person_detection_mediapipe_2023mar.onnx"
+MODEL = Path(__file__).with_name("models") / "object_detection_yolox_2022nov.onnx"
 
-SCORE_MIN = 0.35      # detector score below this is treated as "no child"
-SAMPLE_HZ = 2.0       # frames per second fed to the detector
-MAX_SAMPLES = 160     # cap so a long clip cannot stall the free hosting
+SCORE_MIN = 0.35      # person score below this is treated as "nothing recorded"
+SAMPLE_HZ = 5.0       # frames per second fed to the detector
+MAX_SAMPLES = 300     # cap so a long clip cannot stall the free hosting
 EDGE_MARGIN = 0.18    # centre within the outer 18% of the frame width
-ORIENT_MIN = 8.0      # landmark body-axis vertical/horizontal span ratio that counts as upright
 MIN_EVENT_S = 1.0     # an event must hold for at least this long
 ABSENT_S = 3.0        # absence this long after presence means out of the crib
 MIN_BOX_H = 0.10      # child box must be at least this tall in the frame
-MIN_SCORE = 0.50      # box must carry this much detector score to count as the child
+MIN_SCORE = 0.50      # box must carry this much person score to count as the child
 MIN_RUN = 3           # presence must hold for 3 samples before it counts
 MIN_PRESENT_SHARE = 0.25  # child must be seen in this share of samples to report events
+P_EVENT = 0.5         # calibrated probability that opens a movement/stood-up event
+
+_INPUT = 320
+_PERSON, _CAT, _DOG = 0, 15, 16  # COCO class indices
+
+# Logistic fits from the labelled validation clips (see module docstring).
+# movement: p = sigmoid(w0 + w . ((frac, blob, disp) - mu) / sd)
+_MOV_MU = np.array([0.2419, 0.3131, 0.0816])
+_MOV_SD = np.array([0.2215, 0.2870, 0.1220])
+_MOV_W = np.array([-0.8824, -0.9584, 2.7558, 0.0606])
+# stood_up: p = sigmoid(w0 + w1 * (aspect - mu) / sd)
+_UP_MU, _UP_SD, _UP_W = 1.3928, 0.5806, (-1.5550, 2.0784)
+
+
+def _sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-z))
 
 
 @lru_cache(maxsize=1)
-def _detector():
+def _grids():
+    grids, strides = [], []
+    for s in (8, 16, 32):
+        n = _INPUT // s
+        xv, yv = np.meshgrid(np.arange(n), np.arange(n))
+        grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
+        strides.append(np.full((n * n, 1), s))
+    return np.concatenate(grids), np.concatenate(strides)
+
+
+@lru_cache(maxsize=1)
+def _net():
     """Load the detector once per process. None when the model is missing."""
-    try:
-        import cv2
-        from mp_persondet import MPPersonDet
-    except Exception:
-        return None
     if not MODEL.exists():
         return None
     try:
-        return _Cv5PersonDet(str(MODEL), scoreThreshold=SCORE_MIN)
+        import cv2
+        return cv2.dnn.readNet(str(MODEL))
     except Exception:
         return None
 
 
-class _Cv5PersonDet:
-    """Thin wrapper over the vendored OpenCV Zoo class.
+def _detect(net, frame):
+    """Best person detection in one frame: (box, score, aspect) or None.
 
-    OpenCV 5 returns the two output tensors in the opposite order from the one
-    the published demo assumes (scores first, boxes second), so the decode is
-    done here by tensor shape instead of by position.
+    Suppressed when the cat or dog class outscores the person class.
     """
-
-    input_size = np.array([224, 224])
-
-    def __init__(self, model_path: str, scoreThreshold: float = 0.35):
-        import cv2
-        from mp_persondet import MPPersonDet
-
-        self._base = MPPersonDet(modelPath=model_path, scoreThreshold=scoreThreshold)
-        self.anchors = self._base.anchors
-        self.net = cv2.dnn.readNet(model_path)
-        self.thresh = scoreThreshold
-        self._cv2 = cv2
-
-    def infer(self, frame) -> np.ndarray:
-        """Return an (N, 5) array of x1, y1, x2, y2, score. Empty when none."""
-        cv2 = self._cv2
-        img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        img = (img - 0.5) * 2
-        h, w = img.shape[:2]
-        ratio = min(self.input_size[0] / h, self.input_size[1] / w)
-        rh, rw = int(h * ratio), int(w * ratio)
-        img = cv2.resize(img, (rw, rh))
-        ph, pw = self.input_size[0] - rh, self.input_size[1] - rw
-        top, left = ph // 2, pw // 2
-        img = cv2.copyMakeBorder(img, top, ph - top, left, pw - left,
-                                 cv2.BORDER_CONSTANT, None, (0, 0, 0))
-        blob = np.transpose(img, [2, 0, 1])[np.newaxis]
-        self.net.setInput(blob)
-        outs = [np.array(o) for o in self.net.forward(self.net.getUnconnectedOutLayersNames())]
-        scores = [o for o in outs if o.shape[-1] == 1]
-        boxes = [o for o in outs if o.shape[-1] > 4]
-        if not scores or not boxes:
-            return np.empty((0, 5))
-        score = 1 / (1 + np.exp(-np.clip(scores[0][0, :, 0].astype(np.float64), -100, 100)))
-        delta = boxes[0][0, :, 0:12]
-        scale = max(w, h)
-        cxy = delta[:, :2] / self.input_size
-        wh = delta[:, 2:4] / self.input_size
-        xy1 = (cxy - wh / 2 + self.anchors) * scale
-        xy2 = (cxy + wh / 2 + self.anchors) * scale
-        rects = np.concatenate([xy1, xy2], axis=1)
-        rects -= [left / ratio, top / ratio, left / ratio, top / ratio]
-        keep = cv2.dnn.NMSBoxes(rects, score, self.thresh, 0.3, top_k=5000)
-        if len(keep) == 0:
-            return np.empty((0, 5))
-        keep = np.array(keep).reshape(-1)
-        # 4 body landmarks (hip, full body, shoulder, upper body): the box itself is
-        # a fixed-size window, so body orientation comes from these points
-        lm = boxes[0][0, keep, 4:12].reshape(-1, 4, 2) / self.input_size
-        lm = (lm + self.anchors[keep][:, None, :]) * scale
-        lm -= np.array([left / ratio, top / ratio])
-        return np.c_[rects[keep].reshape(-1, 4), lm.reshape(-1, 8), score[keep].reshape(-1, 1)]
+    import cv2
+    h, w = frame.shape[:2]
+    r = min(_INPUT / h, _INPUT / w)
+    nh, nw = int(h * r), int(w * r)
+    img = cv2.resize(frame, (nw, nh))
+    canvas = np.zeros((_INPUT, _INPUT, 3), np.uint8)
+    top, left = (_INPUT - nh) // 2, (_INPUT - nw) // 2
+    canvas[top:top + nh, left:left + nw] = img
+    blob = np.transpose(canvas, (2, 0, 1))[np.newaxis].astype(np.float32)
+    net.setInput(blob)
+    out = net.forward(net.getUnconnectedOutLayersNames())[0][0]
+    obj = out[:, 4:5]
+    scores = obj * out[:, 5:]
+    person = scores[:, _PERSON]
+    i = int(np.argmax(person))
+    p = float(person[i])
+    if p < SCORE_MIN:
+        return None
+    animal = max(float(scores[:, _CAT].max()), float(scores[:, _DOG].max()))
+    if animal > p:
+        return None  # a pet explains this frame better than a child
+    grids, estr = _grids()
+    cx = (out[i, 0] + grids[i, 0]) * estr[i, 0]
+    cy = (out[i, 1] + grids[i, 1]) * estr[i, 0]
+    bw = float(np.exp(out[i, 2]) * estr[i, 0])
+    bh = float(np.exp(out[i, 3]) * estr[i, 0])
+    x1 = (cx - bw / 2 - left) / r
+    y1 = (cy - bh / 2 - top) / r
+    box = (float(x1), float(y1), float(x1 + bw / r), float(y1 + bh / r))
+    # frame-normalised aspect, matching what the calibration was fitted on
+    aspect = (bh / h) / max(bw / w, 1e-6)
+    return box, p, aspect
 
 
 def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
     """Run the detector over sampled frames.
 
-    Returns [(t, box|None, score, frame_width, frame_height, orient|None)].
-    orient is the body-axis vertical/horizontal span ratio from the landmarks:
-    near 0 when lying, large when upright.
+    Returns [(t, box|None, score, frame_width, frame_height, aspect|None,
+              frac, blob, disp)]:
+      aspect  box height/width: near 1 lying, clearly above ~1.6 upright
+      frac    changed-pixel share versus the previous sampled frame
+      blob    largest changed-region share
+      disp    box-centre travel per second, in frame fractions
     """
-    det = _detector()
-    if det is None:
+    net = _net()
+    if net is None:
         return []
     import cv2
 
@@ -138,6 +154,8 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
         step = max(1, int(round(total / MAX_SAMPLES)))
     out: list[tuple] = []
     idx = 0
+    prev_gray = None
+    prev_det = None
     while True:
         ok = cap.grab()
         if not ok:
@@ -146,24 +164,63 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            fh, fw = frame.shape[:2]
-            if fw > 640:  # smaller input keeps a long clip fast on CPU
-                frame = cv2.resize(frame, (640, int(fh * 640 / fw)))
-            res = det.infer(frame)
-            t = idx / fps
+            if frame.shape[1] > 640:  # smaller input keeps a long clip fast on CPU
+                frame = cv2.resize(frame, (640, int(frame.shape[0] * 640 / frame.shape[1])))
             fw, fh = frame.shape[1], frame.shape[0]
-            if len(res):
-                best = res[int(np.argmax(res[:, -1]))]
-                lm = best[4:12].reshape(4, 2)
-                vspan = float(lm[:, 1].max() - lm[:, 1].min())
-                hspan = float(lm[:, 0].max() - lm[:, 0].min())
-                orient = vspan / max(hspan, 1.0)
-                out.append((round(t, 2), tuple(float(v) for v in best[:4]), float(best[-1]), fw, fh, round(orient, 2)))
+            t = idx / fps
+
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            gray = cv2.GaussianBlur(gray, (21, 21), 0)
+            frac = blob = 0.0
+            if prev_gray is not None:
+                # normalise global brightness so light changes do not look like motion
+                g = gray.astype(np.float32)
+                g = g - g.mean() + prev_gray.mean()
+                diff = cv2.absdiff(g.astype(np.uint8), prev_gray)
+                _, th = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
+                th = cv2.morphologyEx(th, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+                frac = float(np.count_nonzero(th)) / th.size
+                merged = cv2.morphologyEx(th, cv2.MORPH_CLOSE,
+                                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
+                n_lab, _l, stats, _c = cv2.connectedComponentsWithStats(merged, connectivity=8)
+                blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / merged.size if n_lab > 1 else 0.0
+            prev_gray = gray
+
+            det = _detect(net, frame)
+            disp = 0.0
+            if det and prev_det:
+                cx = ((det[0][0] + det[0][2]) / 2 / fw)
+                cy = ((det[0][1] + det[0][3]) / 2 / fh)
+                px = ((prev_det[0][0] + prev_det[0][2]) / 2 / fw)
+                py = ((prev_det[0][1] + prev_det[0][3]) / 2 / fh)
+                disp = float(np.hypot(cx - px, cy - py)) * hz
+            if det:
+                prev_det = det
+            if det:
+                out.append((round(t, 2), det[0], round(det[1], 4), fw, fh,
+                            round(det[2], 3), round(frac, 4), round(blob, 4), round(disp, 4)))
             else:
-                out.append((round(t, 2), None, 0.0, fw, fh, None))
+                out.append((round(t, 2), None, 0.0, fw, fh, None,
+                            round(frac, 4), round(blob, 4), 0.0))
         idx += 1
     cap.release()
     return out
+
+
+def _f(s, i, default=None):
+    return s[i] if len(s) > i else default
+
+
+def _p_move(s) -> float:
+    v = (np.array([_f(s, 6, 0.0), _f(s, 7, 0.0), _f(s, 8, 0.0)]) - _MOV_MU) / _MOV_SD
+    return float(_sigmoid(_MOV_W[0] + _MOV_W[1:] @ v))
+
+
+def _p_stand(s) -> float | None:
+    a = _f(s, 5)
+    if a is None:
+        return None
+    return float(_sigmoid(_UP_W[0] + _UP_W[1] * (a - _UP_MU) / _UP_SD))
 
 
 def _runs(samples: list[tuple], flag) -> list[list[int]]:
@@ -185,13 +242,14 @@ def _runs(samples: list[tuple], flag) -> list[list[int]]:
 
 
 def crib_events(samples: list[tuple]) -> list[dict]:
-    """Turn detector samples into stood_up / near_edge / left_crib events.
+    """Turn detector samples into movement / stood_up / near_edge / left_crib.
 
     Kept as a pure function of the sample list so the logic can be unit tested
     without a video file.
     """
     if len(samples) < 3:
         return []
+
     def is_child(s):
         """A box counts only when it is big enough and sure enough to be the child."""
         if s[1] is None or s[2] < MIN_SCORE:
@@ -208,29 +266,44 @@ def crib_events(samples: list[tuple]) -> list[dict]:
     events: list[dict] = []
     present = [r for r in _runs(samples, is_child) if len(r) >= MIN_RUN]
 
+    # movement: calibrated probability from diff area, region size and box travel,
+    # only while the child is present, so a pet or a light change cannot open one
+    def moving(s):
+        return is_child(s) and _p_move(s) >= P_EVENT
+
+    for r in _runs(samples, moving):
+        seg = [samples[j] for j in r]
+        t0, t1 = seg[0][0], seg[-1][0]
+        if t1 - t0 + 1.0 / SAMPLE_HZ >= MIN_EVENT_S:
+            ps = [_p_move(s) for s in seg if moving(s)]
+            conf = float(np.mean(ps)) if ps else 0.0
+            events.append({"type": "movement", "start": round(t0, 1),
+                           "end": round(t1 + 1.0 / SAMPLE_HZ, 1),
+                           "confidence": round(conf, 2)})
+
     for run in present:
         sub = [samples[i] for i in run if samples[i][1] is not None]
         if len(sub) < 2:
             continue
         score = float(np.mean([b[2] for b in sub]))
 
-        # stood up: the detector's box is a fixed-size window, so height ratios
-        # say nothing. The 4 body landmarks do carry posture: lying spreads them
-        # horizontally (ratio ~0.04-0.4 on validation clips), sitting reaches ~4,
-        # held upright ~5, standing/walking sits at ~8 and above. The body-axis
-        # span ratio is smoothed over 3 samples and must hold for MIN_EVENT_S.
-        ori = [s[5] if s[5] is not None else 0.0 for s in sub]
-        smooth = [float(np.median(ori[max(0, i - 1):i + 2])) for i in range(len(ori))]
-        for r in _runs(sub, lambda s: smooth[sub.index(s)] >= ORIENT_MIN):
+        # stood up: the box is a real bounding box, so posture shows in its
+        # aspect ratio: lying reads near 1.0, sitting ~1.5, standing ~1.75-2.9
+        # on the validation clips. The calibrated probability is smoothed over
+        # 3 samples and must hold for MIN_EVENT_S.
+        ps = [_p_stand(s) for s in sub]
+        ps = [p if p is not None else 0.0 for p in ps]
+        smooth = [float(np.median(ps[max(0, i - 1):i + 2])) for i in range(len(ps))]
+        for r in _runs(sub, lambda s: smooth[sub.index(s)] >= P_EVENT):
             seg = [sub[j] for j in r if sub[j][1] is not None]
             if not seg:
                 continue
             t0, t1 = seg[0][0], seg[-1][0]
-            if t1 - t0 + 0.5 >= MIN_EVENT_S:
-                peak = max(smooth[sub.index(s)] for s in seg)
-                conf = min(0.95, (0.5 + 0.5 * min(1.0, (peak - 1) / 0.5)) * (0.6 + 0.4 * score))
+            if t1 - t0 + 1.0 / SAMPLE_HZ >= MIN_EVENT_S:
+                conf = float(np.mean([max(_p_stand(s) or 0.0, 0.0) for s in seg]))
                 events.append({"type": "stood_up", "start": round(t0, 1),
-                               "end": round(t1 + 0.5, 1), "confidence": round(conf, 2)})
+                               "end": round(t1 + 1.0 / SAMPLE_HZ, 1),
+                               "confidence": round(conf, 2)})
 
         # near the edge: box centre in the outer margin of the frame
         def at_edge(s):
@@ -243,10 +316,11 @@ def crib_events(samples: list[tuple]) -> list[dict]:
             if not seg:
                 continue
             t0, t1 = seg[0][0], seg[-1][0]
-            if t1 - t0 + 0.5 >= MIN_EVENT_S:
-                conf = min(0.9, 0.55 + 0.35 * score)
+            if t1 - t0 + 1.0 / SAMPLE_HZ >= MIN_EVENT_S:
+                conf = float(np.mean([s[2] for s in seg]))
                 events.append({"type": "near_edge", "start": round(t0, 1),
-                               "end": round(t1 + 0.5, 1), "confidence": round(conf, 2)})
+                               "end": round(t1 + 1.0 / SAMPLE_HZ, 1),
+                               "confidence": round(conf, 2)})
 
     # left the crib: presence, then a long absence before the clip ends
     for run in present:
@@ -257,8 +331,7 @@ def crib_events(samples: list[tuple]) -> list[dict]:
         back = next((s[0] for s in after if is_child(s)), None)
         absent_for = (back if back is not None else samples[-1][0]) - last
         if absent_for >= ABSENT_S:
-            score = float(np.mean([samples[i][2] for i in run]))
-            conf = min(0.85, 0.5 + 0.3 * score)
+            conf = float(np.mean([samples[i][2] for i in run]))
             end = last + 0.5 + (2.5 if back is None else max(1.0, min(back - last, 2.5)))
             events.append({"type": "left_crib", "start": round(last + 0.5, 1),
                            "end": round(end, 1), "confidence": round(conf, 2)})

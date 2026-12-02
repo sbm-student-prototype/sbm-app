@@ -1,9 +1,10 @@
 """Stage 2 clip analysis for the Smart Baby Monitor prototype.
 
 Fully local, no API keys, no network:
-- movement events from frame differencing (OpenCV)
-- cry events from the audio track (ffmpeg -> numpy spectral heuristic)
-- child position events from a person detector (vision.py)
+- cry events from the audio track: YAMNet (Google AudioSet model, Apache 2.0)
+  run locally through onnxruntime, so the reported number is a real classifier
+  probability, not a heuristic
+- movement and child position events from the object detector (vision.py)
 - one snapshot frame per event for the event log
 
 Everything returned is plain JSON-serialisable data so app.py can store it
@@ -66,140 +67,85 @@ def _load_audio(path: Path) -> np.ndarray | None:
         return None
 
 
-def detect_cry(path: Path) -> list[dict]:
-    """Heuristic baby-cry detector.
+def _yamnet():
+    """Load YAMNet once per process. None when unavailable."""
+    global _YAMNET_STATE
+    if _YAMNET_STATE is not None:
+        return _YAMNET_STATE or None
+    try:
+        import onnxruntime as ort
+        if not YAMNET_MODEL.exists():
+            _YAMNET_STATE = False
+            return None
+        sess = ort.InferenceSession(str(YAMNET_MODEL), providers=["CPUExecutionProvider"])
+        _YAMNET_STATE = (sess, sess.get_inputs()[0].name)
+    except Exception:
+        _YAMNET_STATE = False
+    return _YAMNET_STATE or None
 
-    A cry segment is loud (adaptive energy threshold over the clip's own
-    noise floor), tonal (a clear spectral peak), and its dominant frequency
-    sits in the typical infant cry fundamental band (~250-700 Hz).
+
+_YAMNET_STATE = None
+YAMNET_MODEL = Path(__file__).with_name("models") / "yamnet.onnx"
+# AudioSet class indices in the published YAMNet class map
+CLS_BABY_CRY = 20   # "Baby cry, infant cry"
+CLS_CRYING = 19     # "Crying, sobbing"
+CRY_P = 0.5         # classifier probability that counts as crying
+
+
+def detect_cry(path: Path) -> list[dict]:
+    """Baby-cry events from YAMNet, a pretrained AudioSet classifier.
+
+    Each 0.96 s audio patch gets a real classifier probability; an event is a
+    sustained run of patches whose cry probability reaches CRY_P. The reported
+    confidence is the mean probability over the event, a measured classifier
+    output. Note the model is calibrated on AudioSet, not on crib recordings.
+    Returns no events when the model or onnxruntime is unavailable rather than
+    falling back to a made-up number.
     """
     audio = _load_audio(path)
     if audio is None or len(audio) < SR // 2:
         return []
-    win, hop = SR // 2, SR // 4  # 0.5 s windows, 0.25 s hop
-    hann = np.hanning(win)
-    frames = []
-    for s in range(0, len(audio) - win, hop):
-        seg = audio[s:s + win]
-        rms = float(np.sqrt(np.mean(seg ** 2)))
-        frames.append((s / SR, rms, seg))
-    if not frames:
+    ym = _yamnet()
+    if ym is None:
         return []
-    rmses = np.array([f[1] for f in frames])
-    floor = float(np.percentile(rmses, 20))  # quiet floor, robust to mostly-cry clips
-    thresh = max(floor * 2.5, 0.015)
-    freqs = np.fft.rfftfreq(win, 1 / SR)
-    band = (freqs >= 250) & (freqs <= 1200)
-    wide = (freqs >= 80) & (freqs <= 4000)
+    sess, inp = ym
+    try:
+        scores = sess.run(None, {inp: audio})[0]  # (patches, 521)
+    except Exception:
+        return []
+    if scores.ndim != 2 or scores.shape[1] <= CLS_BABY_CRY:
+        return []
+    p = np.maximum(scores[:, CLS_BABY_CRY], scores[:, CLS_CRYING])
+    hop, win = 0.48, 0.96  # YAMNet patch stride and length in seconds
     raw: list[list[float]] = []
     cur = None
-    for t, rms, seg in frames:
-        is_cry = False
-        # Loud windows qualify outright. Quieter windows can still qualify when
-        # they are strongly tonal: on a clip that is mostly crying, the adaptive
-        # floor rises with the cry itself and softer cry bouts fall under the
-        # plain energy gate (tonality >= 20 keeps dog barks out; barks measured
-        # 8-15 on validation clips).
-        if rms >= thresh * 0.5:
-            sp = np.abs(np.fft.rfft(seg * hann))
-            if band.any() and sp[band].max() > 0:
-                dom = freqs[band][int(np.argmax(sp[band]))]
-                tonality = sp[band].max() / (sp[wide].mean() + 1e-9)
-                # infant cry: fundamental ~300-700 Hz, strongest partial often to 1.2 kHz
-                if tonality > 5.0 and (rms >= thresh or tonality >= 20.0):
-                    is_cry = True
-        if is_cry:
-            if cur is None:
-                cur = [t, t + 0.5]
-            else:
-                cur[1] = t + 0.5
-        elif cur is not None:
-            raw.append(cur)
-            cur = None
-    if cur is not None:
-        raw.append(cur)
-    merged: list[list[float]] = []
-    for s, e in raw:
-        if merged and s - merged[-1][1] < 1.5:
-            merged[-1][1] = e
-        else:
-            merged.append([s, e])
-    return [{"type": "cry", "start": round(s, 1), "end": round(e, 1),
-             "confidence": 0.85}
-            for s, e in merged if e - s >= 0.9]  # 0.9 s floor: dog barks (~0.5 s) stay out
-
-
-def detect_motion(path: Path) -> list[dict]:
-    """Movement events from background-free frame differencing, 2 fps sampling."""
-    import cv2  # imported lazily so audio-only runs work without OpenCV
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
-        return []
-    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-    step = max(1, int(round(fps / 2)))
-    prev = None
-    idx = 0
-    raw: list[list[float]] = []
-    cur = None
-    hits = 0
     misses = 0
-    while True:
-        ok = cap.grab()
-        if not ok:
-            break
-        if idx % step:
-            idx += 1
-            continue
-        ok, frame = cap.retrieve()
-        if not ok:
-            break
-        t = idx / fps
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        gray = cv2.GaussianBlur(gray, (21, 21), 0)
-        if prev is not None:
-            # normalise global brightness so light changes do not look like motion
-            g = gray.astype(np.float32)
-            p = prev.astype(np.float32)
-            g = g - g.mean() + p.mean()
-            diff = cv2.absdiff(g.astype(np.uint8), prev)
-            _, th = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
-            th = cv2.morphologyEx(th, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-            frac = float(np.count_nonzero(th)) / th.size
-            # merge nearby specks into regions; a body is one or a few big regions
-            merged = cv2.morphologyEx(th, cv2.MORPH_CLOSE,
-                                      cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
-            n_lab, _l, stats, _c = cv2.connectedComponentsWithStats(merged, connectivity=8)
-            blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / merged.size if n_lab > 1 else 0.0
-            moved = 0.012 < frac < 0.60 and 0.02 < blob < 0.60 and (n_lab - 1) <= 12
-            misses = 0 if moved else misses + 1
-            hits = hits + 1 if moved else (hits if misses < 2 else 0)
-            # three sampled frames in a row (1.5 s at 2 fps) before an event opens,
-            # so a single flicker cannot start one
-            if moved and hits >= 3:
-                conf = min(0.97, 0.55 + frac * 5)
-                if cur is None:
-                    cur = [t, t + 0.5, conf]
-                else:
-                    cur[1] = t + 0.5
-                    cur[2] = max(cur[2], conf)
-            elif cur is not None and misses >= 2:
+    for i, pi in enumerate(p):
+        t0, t1 = i * hop, i * hop + win
+        if pi >= CRY_P:
+            if cur is None:
+                cur = [t0, t1, [float(pi)]]
+            else:
+                cur[1] = t1
+                cur[2].append(float(pi))
+            misses = 0
+        elif cur is not None:
+            misses += 1
+            if misses >= 2:  # bridge one patch below threshold
                 raw.append(cur)
                 cur = None
-        prev = gray
-        idx += 1
-    cap.release()
     if cur is not None:
         raw.append(cur)
     merged: list[list[float]] = []
-    for s, e, c in raw:
-        if merged and s - merged[-1][1] < 2.0:
+    for s, e, ps in raw:
+        if merged and s - merged[-1][1] < 1.5:
             merged[-1][1] = e
-            merged[-1][2] = max(merged[-1][2], c)
+            merged[-1][2] += ps
         else:
-            merged.append([s, e, c])
-    return [{"type": "movement", "start": round(s, 1), "end": round(max(e, s + 0.5), 1),
-             "confidence": round(c, 2)}
-            for s, e, c in merged if e - s >= 0.5]
+            merged.append([s, e, list(ps)])
+    return [{"type": "cry", "start": round(s, 1), "end": round(e, 1),
+             "confidence": round(float(np.mean(ps)), 2)}
+            for s, e, ps in merged if e - s >= 0.9]
 
 
 def _snapshot(path: Path, t: float, dest: Path) -> str | None:
@@ -318,10 +264,9 @@ def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
     path = Path(path)
     info = probe(path)
     child = detect_child(path)
-    # movement only counts when a person is actually seen in the clip; an empty
-    # scene with a flickering screen or shifting pattern is not "baby moved"
-    motion = detect_motion(path) if child.get("child_detected") else []
-    events = detect_cry(path) + motion + child["events"]
+    # movement events come from the detector pass (vision.crib_events): they are
+    # gated on the child being present, so a pet or a light change cannot open one
+    events = detect_cry(path) + child["events"]
     events.sort(key=lambda e: e["start"])
     if snaps_dir is not None:
         snaps_dir = Path(snaps_dir)

@@ -20,9 +20,16 @@ import vision
 
 W, H = 640.0, 480.0
 
+# sample tuple: (t, box, score, w, h, aspect, frac, blob, disp)
+LYING = (250, 200, 390, 320)     # wide box: aspect ~0.86
+STANDING = (280, 40, 360, 320)   # tall box: aspect 3.5
 
-def s(t, box, score=0.6):
-    return (t, box, score, W, H)
+
+def s(t, box, score=0.6, frac=0.0, blob=0.0, disp=0.0):
+    if box is None:
+        return (t, None, 0.0, W, H, None, frac, blob, disp)
+    aspect = (box[3] - box[1]) / max(box[2] - box[0], 1e-6)
+    return (t, box, score, W, H, aspect, frac, blob, disp)
 
 
 def case(name, samples, expect):
@@ -34,19 +41,22 @@ def case(name, samples, expect):
 
 def logic_tests() -> bool:
     ok = True
-    steady = [s(i * 0.5, (250, 200, 390, 320)) for i in range(12)]
+    steady = [s(i * 0.5, LYING) for i in range(12)]
     ok &= case("child lying still, no events", steady, [])
 
-    rise = [s(i * 0.5, (250, 200, 390, 320)) for i in range(6)]
-    rise += [s((i + 6) * 0.5, (240, 120, 400, 320)) for i in range(4)]
-    rise += [s((i + 10) * 0.5, (250, 200, 390, 320)) for i in range(3)]
+    rise = [s(i * 0.5, LYING) for i in range(6)]
+    rise += [s((i + 6) * 0.5, STANDING) for i in range(4)]
+    rise += [s((i + 10) * 0.5, LYING) for i in range(3)]
     ok &= case("child rises then lies back", rise, ["stood_up"])
 
-    edge = [s(i * 0.5, (250, 200, 390, 320)) for i in range(4)]
+    moving = [s(i * 0.5, LYING, frac=0.30, blob=0.50, disp=0.10) for i in range(4)]
+    ok &= case("child moving", moving, ["movement"])
+
+    edge = [s(i * 0.5, LYING) for i in range(4)]
     edge += [s((i + 4) * 0.5, (20, 200, 110, 320)) for i in range(4)]
     ok &= case("child moves to the frame edge", edge, ["near_edge"])
 
-    gone = [s(i * 0.5, (250, 200, 390, 320)) for i in range(6)]
+    gone = [s(i * 0.5, LYING) for i in range(6)]
     gone += [s((i + 6) * 0.5, None, 0.0) for i in range(10)]
     ok &= case("child present then absent", gone, ["left_crib"])
 
