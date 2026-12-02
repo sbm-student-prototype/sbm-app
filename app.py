@@ -1677,9 +1677,9 @@ def add_clip_ui(child: dict, key: str) -> None:
         st.rerun()
 
 
-@st.dialog("Add a clip", width="large")
+@st.dialog("Add a clip", width="small")
 def add_clip_dialog(child: dict) -> None:
-    st.markdown('<style>[data-testid=stDialog] [role=dialog]{min-height:420px}[data-testid=stDialog] [data-testid=stDialog] ,[data-testid=stDialog] [role=dialog]>div:last-child{padding:8px 24px 32px!important}</style>', unsafe_allow_html=True)
+    st.markdown('<style>[data-testid=stDialog] [role=dialog]>div:last-child{padding:8px 20px 20px!important}</style>', unsafe_allow_html=True)
     st.caption("Clips are copied into this app's local data folder. Nothing leaves the laptop.")
     add_clip_ui(child, "dlg")
 
