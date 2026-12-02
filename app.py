@@ -41,6 +41,8 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stButton"],[data-testid="stFormSubmitButton"]{display:flex!important;justify-content:flex-end!important}'
            '[data-testid="stButton"]>button,[data-testid="stFormSubmitButton"]>button{width:auto!important;min-width:0!important}'
            '[data-testid="stButton"]>button p,[data-testid="stFormSubmitButton"]>button p{white-space:nowrap!important}'
+           # wizard Back/Cancel: pinned to the content's left edge, same spot on every step
+           '.st-key-pf_back [data-testid="stButton"],.st-key-cam_back [data-testid="stButton"],.st-key-ac_back [data-testid="stButton"],.st-key-ac_cancel [data-testid="stButton"]{justify-content:flex-start!important}'
            # choice cards (boy/girl, camera source) are full-width cards, not text-sized buttons
            '[class*="st-key-pick_"] [data-testid="stButton"]>button,[class*="st-key-src_"] [data-testid="stButton"]>button{width:100%!important}'
            # the Add-child dialog source list: same full-width stacked cards (keys are ac_src_*)
@@ -1145,6 +1147,16 @@ def screen_auth() -> None:
 
 def screen_profile() -> None:
     adding = st.session_state.get("adding_child", False)
+    # widget state does not survive unmounting on the camera step, so restore the
+    # saved draft into the fields when the user comes back; otherwise the form is
+    # empty and Continue fails validation
+    _d = st.session_state.get("draft_child")
+    if _d:
+        st.session_state.setdefault("pf_name", _d["name"])
+        st.session_state.setdefault("pf_age", _d["age"])
+        st.session_state.setdefault("unit", _d["unit"])
+        st.session_state.setdefault("pf_allergy", _d["allergy_note"])
+        st.session_state.setdefault("pf_gender", _d["gender"])
     gender = st.session_state.setdefault("pf_gender", "boy")
     p = palette(gender)
     inject_css(p, shell=False, pick=gender)
@@ -1309,6 +1321,15 @@ def demo_badge() -> str:
 @st.dialog("Add child")
 def add_child_dialog() -> None:
     step = st.session_state.get("ac_step", 1)
+    # same restore as the onboarding wizard: field widget state is lost while the
+    # camera step is mounted, so refill from the saved draft on Back
+    _d = st.session_state.get("ac_draft")
+    if step == 1 and _d:
+        st.session_state.setdefault("ac_name", _d["name"])
+        st.session_state.setdefault("ac_age", _d["age"])
+        st.session_state.setdefault("unit", _d["unit"])
+        st.session_state.setdefault("ac_allergy", _d["allergy_note"])
+        st.session_state.setdefault("ac_gender", _d["gender"])
     g = st.session_state.setdefault("ac_gender", "boy")
     acc = palette(g)["acc"]
     dlg_css = ""
