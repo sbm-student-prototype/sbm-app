@@ -575,6 +575,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 .st-key-kidwrap [data-testid=stPopover] button{{width:100%;height:100%;opacity:0;cursor:pointer}}
 [data-testid=stPopoverBody] [data-testid=stVerticalBlock]{{gap:2px}}
 [data-testid=stPopoverBody]{{padding:8px!important;min-width:207px!important;box-shadow:0 8px 24px rgba(18,22,31,.14)}}
+[data-testid=stPopoverBody]:has([class*="st-key-kid"]){{padding:6px 4px!important}}
 [class*="st-key-kid"][class*="_b_"] button,[class*="st-key-kid"][class*="_g_"] button,.st-key-kidadd_x button{{display:flex;justify-content:flex-start!important;text-align:left;gap:10px;padding:8px!important;height:auto;min-height:0;border-radius:10px}}
 [class*="st-key-kid"] button>div{{justify-content:flex-start!important;text-align:left}}
 [class*="st-key-kid"] button p{{text-align:left;font-size:11.5px;color:#5C6675;line-height:1.3;margin:0}}
@@ -1124,6 +1125,44 @@ def screen_profile() -> None:
                     st.rerun()
 
 
+def _test_cctv(url: str):
+    """Try to read one frame from an RTSP/MJPEG stream. Returns (ok, frame_rgb)."""
+    try:
+        import cv2
+    except Exception:
+        return False, None
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "timeout;4000000"
+    cap = None
+    try:
+        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            return False, None
+        okf, frame = cap.read()
+        if not okf or frame is None:
+            return False, None
+        return True, cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    except Exception:
+        return False, None
+    finally:
+        try:
+            if cap is not None:
+                cap.release()
+        except Exception:
+            pass
+
+
+def _cctv_test_ui(key: str) -> None:
+    url = st.text_input("Camera stream address", placeholder="rtsp://192.168.1.50:554/stream1", key=f"{key}_cctv_url")
+    snote("info", "Most home cameras share their picture as an RTSP or MJPEG stream address. You can usually find it in the camera's own app or manual (look for 'stream', 'RTSP' or 'ONVIF'). The app must run on the same network as the camera, so this works when the app is self-hosted at home. The hosted demo cannot reach a camera behind your home router.")
+    if url.strip() and st.button("Test connection", key=f"{key}_cctv_test"):
+        with st.spinner("Trying to reach the camera..."):
+            okc, frame = _test_cctv(url.strip())
+        if okc:
+            st.image(frame, caption="Connected. One frame from the camera.")
+        else:
+            st.error("Could not reach a camera at that address. Check the address, and that this app is running on the camera's network.")
+
+
 def screen_camera() -> None:
     d = st.session_state.draft_child
     p = palette(d["gender"])
@@ -1136,6 +1175,7 @@ def screen_camera() -> None:
             st.markdown(steps_html(3, p["acc"]) + '<div class="setup-h">Connect camera</div><div class="setup-s">Pick where the picture comes from, then test it.</div>', unsafe_allow_html=True)
             for key, label in (("webcam", "**Laptop webcam**  \nUses this laptop's camera"),
                                ("phone", "**Phone as camera**  \nUse a phone on the same Wi-Fi"),
+                               ("cctv", "**Home camera (CCTV/IP)**  \nCamera's stream address"),
                                ("file", "**Video file**  \nUse a recorded clip")):
                 if st.button(label, key=f"src_{key}", use_container_width=True):
                     st.session_state.cam_src = key
@@ -1148,8 +1188,10 @@ def screen_camera() -> None:
                 st.camera_input("Camera test", label_visibility="collapsed")
                 st.caption("Optional in stage 1: take a test picture, or just continue.")
             elif src == "phone":
-                st.markdown(f'<div class="prevbox"><div>{icon("smartphone", 26, "#A99C8C", 1.5)}<div style="margin-top:8px">Phone camera is optional and not tested in stage 1. '
-                            'Browsers only allow phone cameras over HTTPS.</div></div></div>', unsafe_allow_html=True)
+                st.camera_input("Phone camera test", label_visibility="collapsed", key="cam_phone")
+                st.caption("Open this app on your phone with the same link and sign in: the test then uses the phone's camera. On a laptop it uses the laptop camera. Stage 1 takes a test picture; monitoring replays analysed clips.")
+            elif src == "cctv":
+                _cctv_test_ui("cam")
             else:
                 up = st.file_uploader("Video file", type=VIDEO_TYPES, label_visibility="collapsed")
                 sample = ROOT / "sample" / "test_clip.mp4"
@@ -1158,7 +1200,7 @@ def screen_camera() -> None:
                 elif sample.exists():
                     st.video(str(sample))
                     st.caption("Generated test clip. Use a public or test video, not private footage.")
-            k1, k2 = st.columns([1, 2.6])
+            k1, k2 = st.columns([1, 1])
             if k1.button("Back", key="cam_back", use_container_width=True):
                 st.session_state.stage = "profile"
                 st.rerun()
@@ -1234,7 +1276,7 @@ def add_child_dialog() -> None:
             st.session_state.ac_gender = "girl"; st.rerun(scope="fragment")
         allergy = st.text_area("Allergy note (optional)", placeholder="e.g. Egg allergy, per the doctor", height=80, key="ac_allergy")
         snote("info", "Written note only, the app does not detect allergies.")
-        k1, k2 = st.columns([1, 2.6])
+        k1, k2 = st.columns([1, 1])
         if k1.button("Cancel", key="ac_cancel", use_container_width=True):
             st.session_state.pop("errs", None); st.rerun()
         if k2.button("Continue", type="primary", use_container_width=True, key="ac_go"):
@@ -1250,7 +1292,7 @@ def add_child_dialog() -> None:
         d = st.session_state.ac_draft
         src = st.session_state.setdefault("ac_src", "webcam")
         st.markdown('<div class="setup-h">Connect camera</div><div class="setup-s">Pick where the picture comes from, then test it.</div>', unsafe_allow_html=True)
-        for key, label in (("webcam", "Laptop webcam · uses this laptop's camera"), ("phone", "Phone as camera · same Wi-Fi"), ("file", "Video file · use a recorded clip")):
+        for key, label in (("webcam", "Laptop webcam · uses this laptop's camera"), ("phone", "Phone as camera · same Wi-Fi"), ("cctv", "Home camera (CCTV/IP) · camera's stream address"), ("file", "Video file · use a recorded clip")):
             if st.button(("✓ " if src == key else "") + label, key=f"ac_src_{key}", use_container_width=True, type="primary" if src == key else "secondary"):
                 st.session_state.ac_src = key; st.rerun(scope="fragment")
         ok, up = True, None
@@ -1260,7 +1302,10 @@ def add_child_dialog() -> None:
             if not ok:
                 st.caption("Take a test picture to continue.")
         elif src == "phone":
-            st.markdown(f'<div class="prevbox"><div>{icon("smartphone", 26, "#A99C8C", 1.5)}<div style="margin-top:8px">Phone camera is optional and not tested in stage 1.</div></div></div>', unsafe_allow_html=True)
+            st.camera_input("Phone camera test", label_visibility="collapsed", key="ac_phone")
+            st.caption("Optional: open this app on your phone with the same link and sign in, and the test uses the phone's camera. On a laptop it uses the laptop camera.")
+        elif src == "cctv":
+            _cctv_test_ui("ac")
         else:
             up = st.file_uploader("Video file", type=VIDEO_TYPES, label_visibility="collapsed", key="ac_file")
             sample = ROOT / "sample" / "test_clip.mp4"
@@ -1269,7 +1314,7 @@ def add_child_dialog() -> None:
             elif sample.exists():
                 st.video(str(sample))
                 st.caption("Generated test clip. Use a public or test video, not private footage.")
-        k1, k2 = st.columns([1, 2.6])
+        k1, k2 = st.columns([1, 1])
         if k1.button("Back", key="ac_back", use_container_width=True):
             st.session_state.ac_step = 1; st.rerun(scope="fragment")
         if k2.button("Add child", type="primary", use_container_width=True, key="ac_done", disabled=not ok):
@@ -1394,11 +1439,14 @@ def mon_rows(child: dict, mon: dict | None) -> list[dict]:
     return rows
 
 
-def kpi_html(rows: list[dict], mon: dict | None) -> str:
+def kpi_html(child: dict, rows: list[dict], mon: dict | None) -> str:
     now = datetime.now()
-    cries_today = sum(1 for e in rows if e["type"] == "cry" and e["t"].date() == now.date())
-    last24 = [e for e in rows if now - e["t"] <= timedelta(hours=24)]
-    last = rows[0] if rows else None
+    # Counters cover every analysed clip for this child (uploads and live replays),
+    # not only the rows the current session has reached, so an analysed cry always counts.
+    all_rows = live_events(child)
+    cries_today = sum(1 for e in all_rows if e["type"] == "cry" and e["t"].date() == now.date())
+    last24 = [e for e in all_rows if now - e["t"] <= timedelta(hours=24)]
+    last = rows[0] if rows else (all_rows[0] if all_rows else None)
     if last:
         last_val = f'{last["t"].strftime("%H:%M")} <small>{_h.escape(ev_label(last["type"]).lower())}</small>'
         last_note = _h.escape(last["clip"])
@@ -1435,31 +1483,42 @@ def events_html(rows: list[dict]) -> str:
     return '<div class="sect">Last events <span class="m">newest first</span></div>' + body
 
 
-def _live_stats_body(child: dict) -> None:
+def _kpi_body(child: dict) -> None:
     mon = mon_session(child)
     if mon and not mon.get("ended") and mon_elapsed(mon) >= float(mon.get("duration") or 0) - 0.05:
         mon["ended"] = True
         st.session_state["mon"] = mon
     rows = mon_rows(child, mon)
-    st.markdown(f'<div class="kpirow">{kpi_html(rows, mon)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpirow">{kpi_html(child, rows, mon)}</div>', unsafe_allow_html=True)
+
+
+def _events_body(child: dict) -> None:
+    rows = mon_rows(child, mon_session(child))
     with st.container(key="card_events"):
         st.markdown(events_html(rows), unsafe_allow_html=True)
 
 
 @st.fragment(run_every=1.0)
-def live_stats_ticking(child: dict) -> None:
-    """Counters and event feed, refreshed once a second while monitoring."""
+def kpi_ticking(child: dict) -> None:
+    """Stat cards, refreshed once a second while monitoring."""
     mon = st.session_state.get("mon")
     was_live = bool(mon) and not mon.get("ended")
-    _live_stats_body(child)
+    _kpi_body(child)
     if was_live and st.session_state.get("mon", {}).get("ended"):
         st.rerun()  # full rerun so the status card and sidebar switch to Finished
+
+
+@st.fragment(run_every=1.0)
+def events_ticking(child: dict) -> None:
+    """Event feed, refreshed once a second while monitoring."""
+    _events_body(child)
 
 
 def page_live(child: dict) -> None:
     mon = mon_session(child)
     ups = list_uploads(child["id"])
     pc = palette(child["gender"])
+    kpi_slot = st.container()
     left, right = st.columns([1.62, 1])
     with left:
         with st.container(key="card_cam"):
@@ -1468,6 +1527,12 @@ def page_live(child: dict) -> None:
             if src == "webcam":
                 st.camera_input("Webcam", label_visibility="collapsed")
                 st.caption("Stage 1 webcam gives still pictures. Continuous live video comes with the monitoring stage.")
+            elif src == "phone" and not mon:
+                st.markdown(f'<div class="camph"><div><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin:0 auto">{icon("smartphone", 20, pc["acc"], 1.8)}</div><div style="font-size:13.5px;font-weight:600;margin-top:10px">Phone camera</div>'
+                            '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Stage 1 cannot stream the phone into the app. Start monitoring to replay the latest analysed clip.</div></div></div>', unsafe_allow_html=True)
+            elif src == "cctv" and not mon:
+                st.markdown(f'<div class="camph"><div><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin:0 auto">{icon("video", 20, pc["acc"], 1.8)}</div><div style="font-size:13.5px;font-weight:600;margin-top:10px">Home camera (CCTV/IP)</div>'
+                            '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Connects when this app runs on the camera\'s network (self-hosted). Start monitoring to replay the latest analysed clip.</div></div></div>', unsafe_allow_html=True)
             elif mon and Path(mon["path"]).exists():
                 st.video(play_path(child["id"], mon["clip"], mon["path"]), autoplay=True, muted=True)
             elif ups and src == "file":
@@ -1510,10 +1575,17 @@ def page_live(child: dict) -> None:
                 st.markdown(f'<div style="border-top:1px solid #EDEFF3;margin:24px -18px 0;padding:14px 18px;font-size:12px;color:#B5557C">{_h.escape(st.session_state["mon_note"])}</div>', unsafe_allow_html=True)
             elif mon:
                 st.markdown(f'<div style="border-top:1px solid #EDEFF3;margin:24px -18px 0;padding:14px 18px;font-size:12px;color:#5C6675">Replaying {_h.escape(mon["clip"])}. Camera streaming arrives in a later stage.</div>', unsafe_allow_html=True)
+    events_slot = st.container()
     if mon and not mon.get("ended"):
-        live_stats_ticking(child)
+        with kpi_slot:
+            kpi_ticking(child)
+        with events_slot:
+            events_ticking(child)
     else:
-        _live_stats_body(child)
+        with kpi_slot:
+            _kpi_body(child)
+        with events_slot:
+            _events_body(child)
 
 
 def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True) -> str:
@@ -1585,7 +1657,7 @@ def page_uploads(child: dict) -> None:
                 if an is not None:
                     evs = an.get("events", [])
                     if evs:
-                        lines = " · ".join(f"{fmt_t(e['start'])} {ev_label(e['type'])}" for e in evs[:8])
+                        lines = " · ".join(f"{fmt_t(e['start'])} to {fmt_t(e['end'])} {ev_label(e['type'])}" for e in evs[:8])
                         st.markdown(f'<div style="font-size:12.5px;font-weight:650;margin-top:12px">{len(evs)} events read from this clip</div>'
                                     f'<div style="font-size:11.5px;color:#7A8496;margin-top:4px">{lines}</div>'
                                     '<div style="font-size:11.5px;color:#7A8496;margin:4px 0 18px">Read automatically from the clip. The file is not changed.</div>', unsafe_allow_html=True)
@@ -1615,10 +1687,10 @@ def add_clip_dialog(child: dict) -> None:
 def day_list(ups: list) -> list:
     if demo_on():
         return [("demo", d) for d in DEMO_DAYS]
-    days: dict[str, list] = {}
-    for u in ups:
-        days.setdefault(u["uploaded"][:10], []).append(u)
-    return [("real", (k, v)) for k, v in sorted(days.items(), reverse=True)]
+    # Recorded is reserved for footage saved from live monitoring, day by day.
+    # Stage 1 monitoring replays a clip and records nothing, and uploaded clips
+    # live in Uploads only, so a real account has no Recorded days yet.
+    return []
 
 
 def day_nav(n: int, title: str, sub: str, rel: str) -> None:
@@ -1684,16 +1756,15 @@ def page_recorded(child: dict) -> None:
                         for e in revs:
                             k2 = ev_kind(e["type"])
                             nm = ev_label(e["type"])
-                            dur = max(0.1, e["end"] - e["start"])
                             _conf_label = {"cry": "cry probability", "movement": "movement probability", "stood_up": "stand-up probability"}.get(e["type"], "detector score")
                             conf = f" · {_conf_label} {e['confidence']}" if e.get("confidence") else ""
-                            meta2 = f"{fmt_t(dur)}{conf} · {e['file']}"
+                            meta2 = f"{fmt_t(e['start'])} to {fmt_t(e['end'])}{conf} · {e['file']}"
                             tg = ' <span class="chip corr">corrected</span>' if e.get("corrected") else ""
                             rows += (f'<div class="tlrow {k2}"><span class="k"></span><span class="time">{fmt_t(e["start"])}</span><div class="thumb" style="width:58px;height:40px;border-radius:8px;overflow:hidden">{thumb_svg(k2)}</div>'
                                      f'<div style="flex:1"><div class="nm">{nm}{tg}</div><div class="meta">{meta2}</div></div></div>')
                         st.markdown(f'<div class="sect">Timeline <span class="m">{len(revs)} events</span></div><div class="tl" style="margin-top:8px">{rows}</div>', unsafe_allow_html=True)
                         st.markdown('<div class="m" style="font-size:12px;margin-top:4px">Cry probability is a YAMNet classifier output (AudioSet-calibrated, not crib-calibrated). Movement and stand-up probabilities are fitted on 10 open test clips; measured per-frame accuracy about 73% and 84%. Detector score is the YOLOX person score.</div>', unsafe_allow_html=True)
-                        labels = [f"{fmt_t(e['start'])} {ev_label(e['type'])} · {e['file']}" for e in revs]
+                        labels = [f"{fmt_t(e['start'])} to {fmt_t(e['end'])} {ev_label(e['type'])} · {e['file']}" for e in revs]
                         nonce = st.session_state.get("rec_edit_nonce", 0)
                         pick = st.selectbox("Correct an event", [None] + list(range(len(revs))), format_func=lambda i: "Correct an event..." if i is None else labels[i], key=f"rec_edit_pick_{nonce}", label_visibility="collapsed")
                         if pick is not None:
@@ -1740,7 +1811,7 @@ def page_recorded(child: dict) -> None:
             prev_clicked = st.button("‹", key="dn_prev_hd", disabled=not dl or _ri >= len(dl) - 1, help="Older day")
             today_clicked = st.button("Today", key="hd_today")
             next_clicked = st.button("›", key="dn_next_hd", disabled=not dl or _ri <= 0, help="Newer day")
-            addclip_clicked = st.button("Add a clip", key="hd_addclip", type="primary")
+            addclip_clicked = demo_on() and st.button("Add a clip", key="hd_addclip", type="primary")
     if prev_clicked and dl:
         st.session_state.rec_idx = min(_ri + 1, len(dl) - 1); st.session_state.rec_day = True; st.rerun()
     if next_clicked and dl:
@@ -1749,7 +1820,7 @@ def page_recorded(child: dict) -> None:
         if dl:
             st.session_state.rec_idx = 0; st.session_state.rec_day = True; st.rerun()
         else:
-            st.toast("No days yet. Add a clip first.")
+            st.toast("Nothing recorded yet.")
     if addclip_clicked:
         add_clip_dialog(child)
     left, right = st.columns([1.9, 1])
@@ -1767,30 +1838,14 @@ def page_recorded(child: dict) -> None:
                         st.session_state.rec_idx = i; st.session_state.rec_day = True
                         st.rerun()
             else:
-                days: dict[str, list] = {}
-                for u in ups:
-                    days.setdefault(u["uploaded"][:10], []).append(u)
-                st.markdown(f'<div class="sect">Days <span class="m">{len(days)} days · {len(ups)} clips</span></div>', unsafe_allow_html=True)
-                if not days:
-                    st.markdown('<div class="empty"><div class="sm">No clips yet. Add one in Uploads.</div></div>', unsafe_allow_html=True)
-                ans_all = load_analysis(child["id"])
-                for dstr, items in sorted(days.items(), reverse=True):
-                    dt = datetime.fromisoformat(dstr)
-                    day_evs = [e for u in items for e in (ans_all.get(u["name"]) or {}).get("events", [])]
-                    kinds = "cry" if any(e["type"] == "cry" for e in day_evs) else ("warn" if day_evs else "calm")
-                    th = "".join(f'<div class="thumb">{thumb_svg(kinds if j == 0 else "calm")}</div>' for j, _ in enumerate(items[:4]))
-                    nev = f'{len(day_evs)} event{"s" if len(day_evs) != 1 else ""}'
-                    r1, r2 = st.columns([9, 1.2])
-                    r1.markdown(f'<div class="dayrow"><div class="dt"><div class="dow">{dt:%a}</div><div class="dd">{dt.day} {dt:%b}</div></div><div class="strip">{th}</div>'
-                                f'<div class="info"><div class="nm">{len(items)} clip{"s" if len(items) != 1 else ""} · {nev}</div><div class="meta">{items[0]["name"]}</div></div></div>', unsafe_allow_html=True)
-                    if r2.button("Open ›", key=f"ropen_{dstr}", type="tertiary"):
-                        st.session_state.rec_idx = [x[1][0] for x in dl].index(dstr); st.session_state.rec_day = True
-                        st.rerun()
-    with right:
-        with st.container(key="card_recinfo"):
-            st.markdown('<div class="sect">Saved on this laptop</div>'
-                        f'<div style="font-size:15px;font-weight:650;margin:8px 0">{len(ups)} clip{"s" if len(ups) != 1 else ""}</div>'
-                        '<div style="font-size:12px;color:#7A8496;line-height:1.5">Nothing leaves the laptop. Clips stay in this app\'s data folder.</div>', unsafe_allow_html=True)
+                st.markdown('<div class="sect">Days <span class="m">0 days</span></div>', unsafe_allow_html=True)
+                st.markdown('<div class="empty" style="padding:26px 20px"><div class="sm">Nothing recorded yet. This page fills day by day with footage saved from live monitoring. Stage 1 monitoring replays a clip instead of recording new footage, and clips you add stay in Uploads.</div></div>', unsafe_allow_html=True)
+    if demo_on():
+        with right:
+            with st.container(key="card_recinfo"):
+                st.markdown('<div class="sect">Saved on this laptop</div>'
+                            f'<div style="font-size:15px;font-weight:650;margin:8px 0">{len(ups)} clip{"s" if len(ups) != 1 else ""}</div>'
+                            '<div style="font-size:12px;color:#7A8496;line-height:1.5">Nothing leaves the laptop. Clips stay in this app\'s data folder.</div>', unsafe_allow_html=True)
     note_card("recnote", "Live events are not in this list. They appear on the Live tab while monitoring runs, and stop when it stops. Detection can make mistakes.")
 
 
@@ -1822,6 +1877,7 @@ def page_ask(child: dict) -> None:
 
     @st.dialog("Attach a file", on_dismiss=_attach_closed)
     def attach_dialog() -> None:
+        st.markdown('<style>[class*="st-key-ask_pick_"] button{justify-content:flex-start!important}[class*="st-key-ask_pick_"] button p{text-align:left!important;width:100%}</style>', unsafe_allow_html=True)
         def pick(nm: str, tab: str) -> None:
             if st.button(nm, key=f"ask_pick_{tab}_{nm}", use_container_width=True):
                 st.session_state.ask_attach = _h.escape(nm)
