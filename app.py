@@ -634,7 +634,13 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stElementContainer]:has(iframe[height="0"]){{display:none!important}}
 [data-testid=stElementContainer]:has(style){{display:none!important}}
 [data-testid=stMainBlockContainer],.block-container{{padding:0 26px 40px!important;max-width:none!important}}
-[data-testid=stSidebar]{{width:236px!important;min-width:236px!important;background:#fff;border-right:1px solid #E5E8EE}}
+[data-testid=stSidebar]{{background:#fff;border-right:1px solid #E5E8EE}}
+/* at tablet width and below the sidebar collapses; it must then take no space,
+   otherwise Streamlit still reserves its 236px and pushes all content right */
+@media (max-width: 768px){{
+[data-testid=stSidebar][aria-expanded="false"]{{width:0!important;min-width:0!important;border-right:none!important}}
+[data-testid=stAppViewContainer]{{margin-left:0!important}}
+}}
 /* on a desktop the sidebar is always there: it can never end up collapsed or empty on any page */
 @media (min-width: 769px){{
 [data-testid=stSidebar],[data-testid=stSidebar][aria-expanded="false"],nav[data-testid=stSidebar]{{display:block!important;visibility:visible!important;opacity:1!important;transform:none!important;position:relative!important;left:0!important;width:236px!important;min-width:236px!important;max-width:236px!important;margin-left:0!important}}
