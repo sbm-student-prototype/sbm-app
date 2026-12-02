@@ -67,11 +67,12 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[class*="st-key-upsel_"],[class*="st-key-recsel_"]{position:relative!important;margin:0 -18px!important}'
            # size the element container too: it is the containing block for the button wrapper
            '[class*="st-key-upselbtn_"],[class*="st-key-recselbtn_"]{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;z-index:2;margin:0!important}'
-           # row delete: small x inside the row, right of the badges, vertically
-           # centered, above the tap overlay; the row HTML reserves its space
-           '[class*="st-key-updel_"]{position:absolute!important;right:18px!important;left:auto!important;top:50%!important;transform:translateY(-50%)!important;z-index:3!important;width:auto!important;height:26px!important;margin:0!important}'
-           '[class*="st-key-updel_"] [data-testid="stButton"]>button{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;border:none!important;background:transparent!important;color:#7A8496!important;border-radius:50%!important}'
-           '[class*="st-key-updel_"] [data-testid="stButton"]>button:hover{background:#FDECEA!important;color:#C0392B!important}'
+           # row delete: red trash icon on a padded light-red chip, right of the
+           # badges, vertically centered, above the tap overlay; the row HTML
+           # reserves its space
+           '[class*="st-key-updel_"]{position:absolute!important;right:18px!important;left:auto!important;top:50%!important;transform:translateY(-50%)!important;z-index:3!important;width:auto!important;height:auto!important;margin:0!important}'
+           '[class*="st-key-updel_"] [data-testid="stButton"]>button{width:34px!important;height:34px!important;min-height:34px!important;padding:0!important;border:none!important;background:#FDECEA!important;color:#C0392B!important;border-radius:10px!important;font-size:17px!important}'
+           '[class*="st-key-updel_"] [data-testid="stButton"]>button:hover{background:#F8D7D3!important;color:#A93226!important}'
            '[class*="st-key-upsel_"] [data-testid="stButton"],[class*="st-key-recsel_"] [data-testid="stButton"]'
            '{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;'
            'width:100%!important;height:100%!important;z-index:2;display:block!important}'
@@ -923,8 +924,16 @@ def cat_listen_b64() -> str:
 
 
 def note_card(key: str, text: str) -> None:
-    if st.session_state.get("dis_" + key):
+    # a Good to know note shows once per account, app-wide: the first time it
+    # renders it is written to the account's seen list, so it never comes back
+    # on later pages, visits or navigation
+    u = user()
+    prefs = u.setdefault("prefs", {})
+    seen = prefs.setdefault("seen_notes", [])
+    if key in seen or st.session_state.get("dis_" + key):
         return
+    seen.append(key)
+    save_user(u)
     with st.container(key="card_" + key):
         # no columns here: the close button is placed at the top right of the box by CSS,
         # so the note keeps fitting its text instead of reserving a column for the X
@@ -1815,12 +1824,11 @@ def page_uploads(child: dict) -> None:
                             st.session_state.up_pick = u["name"]
                             st.rerun()
                         with st.container(key=f"updel_{i}"):
-                            if st.button("✕", key=f"updelbtn_{i}", help="Delete this clip"):
+                            if st.button(":material/delete:", key=f"updelbtn_{i}", help="Delete this clip"):
                                 st.session_state.up_del = u["name"]
                                 st.rerun()
             else:
                 st.markdown('<div class="empty"><div class="sm">Nothing here yet. Use Add clips above to add a public or test clip.</div></div>', unsafe_allow_html=True)
-            st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing adds events; it never changes the file.</div>', unsafe_allow_html=True)
     with right:
         if demo_on():
             with st.container(key="card_updemo"):
