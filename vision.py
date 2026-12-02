@@ -90,10 +90,24 @@ def _net():
         return None
 
 
-def _detect(net, frame):
-    """Best person detection in one frame: (box, score, aspect) or None.
+ADULT_HFRAC = 0.75  # a person box filling this much of the frame height is an adult leaning in, not the child
 
-    Suppressed when the cat or dog class outscores the person class.
+
+def _iou(a, b) -> float:
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    if inter <= 0:
+        return 0.0
+    area = lambda q: max(0.0, q[2] - q[0]) * max(0.0, q[3] - q[1])
+    return inter / max(area(a) + area(b) - inter, 1e-6)
+
+
+def _detect_all(net, frame) -> list:
+    """Every person in one frame: [(box, score, aspect)], best score first.
+
+    The frame is suppressed when the cat or dog class outscores the best person
+    class. Duplicate boxes over the same person are removed with a greedy NMS.
     """
     import cv2
     h, w = frame.shape[:2]
@@ -109,24 +123,56 @@ def _detect(net, frame):
     obj = out[:, 4:5]
     scores = obj * out[:, 5:]
     person = scores[:, _PERSON]
-    i = int(np.argmax(person))
-    p = float(person[i])
-    if p < SCORE_MIN:
-        return None
+    best = float(person.max())
+    if best < SCORE_MIN:
+        return []
     animal = max(float(scores[:, _CAT].max()), float(scores[:, _DOG].max()))
-    if animal > p:
-        return None  # a pet explains this frame better than a child
+    if animal > best:
+        return []  # a pet explains this frame better than a child
     grids, estr = _grids()
-    cx = (out[i, 0] + grids[i, 0]) * estr[i, 0]
-    cy = (out[i, 1] + grids[i, 1]) * estr[i, 0]
-    bw = float(np.exp(out[i, 2]) * estr[i, 0])
-    bh = float(np.exp(out[i, 3]) * estr[i, 0])
-    x1 = (cx - bw / 2 - left) / r
-    y1 = (cy - bh / 2 - top) / r
-    box = (float(x1), float(y1), float(x1 + bw / r), float(y1 + bh / r))
-    # frame-normalised aspect, matching what the calibration was fitted on
-    aspect = (bh / h) / max(bw / w, 1e-6)
-    return box, p, aspect
+    cands = []
+    for i in np.where(person >= SCORE_MIN)[0]:
+        cx = (out[i, 0] + grids[i, 0]) * estr[i, 0]
+        cy = (out[i, 1] + grids[i, 1]) * estr[i, 0]
+        bw = float(np.exp(out[i, 2]) * estr[i, 0])
+        bh = float(np.exp(out[i, 3]) * estr[i, 0])
+        x1 = (cx - bw / 2 - left) / r
+        y1 = (cy - bh / 2 - top) / r
+        box = (float(x1), float(y1), float(x1 + bw / r), float(y1 + bh / r))
+        # frame-normalised aspect, matching what the calibration was fitted on
+        aspect = (bh / h) / max(bw / w, 1e-6)
+        cands.append((box, float(person[i]), aspect))
+    cands.sort(key=lambda d: d[1], reverse=True)
+    keep: list = []
+    for c in cands:
+        if all(_iou(c[0], k[0]) < 0.5 for k in keep):
+            keep.append(c)
+    return keep
+
+
+def _pick_child(dets: list, prev_box, fh: float):
+    """Choose the child among the frame's person boxes.
+
+    Adults near the camera fill the frame, so when several people are visible
+    the child is the smaller box; frame-filling boxes are dropped while a
+    smaller person exists. Track continuity keeps the same child across frames.
+    """
+    if not dets:
+        return None
+    if len(dets) == 1:
+        return dets[0]
+    small = [d for d in dets if (d[0][3] - d[0][1]) / fh < ADULT_HFRAC]
+    cand = small or dets
+    if prev_box is not None:
+        px, py = (prev_box[0] + prev_box[2]) / 2, (prev_box[1] + prev_box[3]) / 2
+        return min(cand, key=lambda d: (((d[0][0] + d[0][2]) / 2 - px) ** 2 + ((d[0][1] + d[0][3]) / 2 - py) ** 2))
+    return min(cand, key=lambda d: (d[0][2] - d[0][0]) * (d[0][3] - d[0][1]))
+
+
+def _detect(net, frame):
+    """Best person detection in one frame: (box, score, aspect) or None."""
+    dets = _detect_all(net, frame)
+    return dets[0] if dets else None
 
 
 def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
@@ -186,7 +232,7 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
                 blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / merged.size if n_lab > 1 else 0.0
             prev_gray = gray
 
-            det = _detect(net, frame)
+            det = _pick_child(_detect_all(net, frame), prev_det[0] if prev_det else None, fh)
             disp = 0.0
             if det and prev_det:
                 cx = ((det[0][0] + det[0][2]) / 2 / fw)
