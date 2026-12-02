@@ -237,6 +237,82 @@ def detect_child(path: Path) -> dict:
                 "note": "person detector not available"}
 
 
+BOX_SCORE_MIN = 0.50  # mirrors vision.MIN_SCORE: draw the box only when it counts as the child
+
+FONT_CANDIDATES = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
+
+def _font() -> str | None:
+    for f in FONT_CANDIDATES:
+        if Path(f).exists():
+            return f
+    return None
+
+
+def render_annotated(path: Path, result: dict, dest: Path) -> str | None:
+    """Draw the child box, its detector score and Cry/Movement banners on a copy.
+
+    The original clip is never touched; the annotated copy is what Live and
+    Recorded play, so the boxes she sees are the exact boxes the detector used.
+    Only scores the detector really produces are drawn: the person score on the
+    box, and plain Cry / Movement banners with no made-up percentage.
+    """
+    dets = (result.get("child") or {}).get("detections") or []
+    boxes = [d for d in dets if d[1] is not None and d[2] >= BOX_SCORE_MIN]
+    events = result.get("events") or []
+    if not boxes and not any(e.get("type") in ("cry", "movement") for e in events):
+        return None
+    info = probe(path)
+    W, H = info.get("width") or 0, info.get("height") or 0
+    if not W or not H:
+        return None
+    font = _font()
+    filters: list[str] = []
+    # each box holds from its sample time to the next sample
+    times = [d[0] for d in dets]
+    for i, d in enumerate(dets):
+        t, box, score = d[0], d[1], d[2]
+        if box is None or score < BOX_SCORE_MIN:
+            continue
+        t1 = times[i + 1] if i + 1 < len(times) else t + 0.5
+        sx, sy = W / (d[3] or W), H / (d[4] or H)
+        x = max(0, int(box[0] * sx)); y = max(0, int(box[1] * sy))
+        w = max(4, int((box[2] - box[0]) * sx)); h = max(4, int((box[3] - box[1]) * sy))
+        en = f"between(t,{t:.2f},{t1:.2f})"
+        filters.append(f"drawbox=x={x}:y={y}:w={w}:h={h}:color=0x3C5A78:t=3:enable='{en}'")
+        if font:
+            filters.append(
+                f"drawtext=fontfile={font}:text='Child {score:.2f}':x={x}:y={max(0, y - 24)}:"
+                f"fontsize=20:fontcolor=white:box=1:boxcolor=0x3C5A78@0.75:boxborderw=5:enable='{en}'")
+    for e in events:
+        if e.get("type") not in ("cry", "movement") or not font:
+            continue
+        label = "Cry" if e["type"] == "cry" else "Movement"
+        col = "0xC0392B@0.75" if e["type"] == "cry" else "0xD97B29@0.75"
+        en = f"between(t,{float(e['start']):.2f},{float(e['end']):.2f})"
+        filters.append(
+            f"drawtext=fontfile={font}:text='{label}':x=(w-text_w)/2:y=20:"
+            f"fontsize=34:fontcolor=white:box=1:boxcolor={col}:boxborderw=8:enable='{en}'")
+    if not filters:
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path),
+           "-vf", ",".join(filters), "-c:v", "libx264", "-crf", "26", "-preset", "veryfast",
+           "-c:a", "copy", "-movflags", "+faststart", str(dest)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        # audio copy can fail on odd streams; retry re-encoding the audio
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path),
+               "-vf", ",".join(filters), "-c:v", "libx264", "-crf", "26", "-preset", "veryfast",
+               "-c:a", "aac", "-movflags", "+faststart", str(dest)]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    return dest.name if r.returncode == 0 else None
+
+
 def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
     """Full analysis of one clip. Returns JSON-serialisable results."""
     path = Path(path)
@@ -256,12 +332,16 @@ def analyze_clip(path: Path, snaps_dir: Path | None = None) -> dict:
             name = _snapshot(path, mid, snaps_dir / f"{stem}_ev{i}.jpg")
             if name:
                 ev["snapshot"] = name
+    annotated = render_annotated(path, {"child": child, "events": events},
+                                 path.parent / "renders" / f"{path.stem[:24]}_annotated.mp4")
     return {
         "duration": info["duration"],
         "width": info["width"],
         "height": info["height"],
         "fps": info["fps"],
         "analyzed_at": datetime.now().isoformat(timespec="seconds"),
+        "annotated": annotated,
         "child": {k: child[k] for k in ("child_detected", "samples", "samples_with_child") if k in child},
+        "detections": child.get("detections") or [],
         "events": events,
     }

@@ -267,4 +267,7 @@ def analyse_child(path) -> dict:
         "samples": len(samples),
         "samples_with_child": found,
         "events": crib_events(samples),
+        # per-sample boxes for the annotated replay: (t, box|None, score, w, h)
+        "detections": [[s[0], list(s[1]) if s[1] is not None else None,
+                        round(s[2], 3), s[3], s[4]] for s in samples],
     }

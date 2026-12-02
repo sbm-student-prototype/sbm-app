@@ -197,6 +197,17 @@ def analyze_new_upload(child_id: str, name: str) -> dict | None:
     return res
 
 
+def play_path(child_id: str, name: str, original) -> str:
+    """Annotated copy when analysis produced one (boxes + event banners), else the original."""
+    an = (load_analysis(child_id) or {}).get(name) or {}
+    ann = an.get("annotated")
+    if ann:
+        p = child_dir(child_id) / "renders" / ann
+        if p.exists():
+            return str(p)
+    return str(original)
+
+
 def fmt_t(sec) -> str:
     sec = float(sec or 0)
     m, s = int(sec // 60), int(round(sec % 60))
@@ -1458,9 +1469,9 @@ def page_live(child: dict) -> None:
                 st.camera_input("Webcam", label_visibility="collapsed")
                 st.caption("Stage 1 webcam gives still pictures. Continuous live video comes with the monitoring stage.")
             elif mon and Path(mon["path"]).exists():
-                st.video(mon["path"], autoplay=True, muted=True)
+                st.video(play_path(child["id"], mon["clip"], mon["path"]), autoplay=True, muted=True)
             elif ups and src == "file":
-                st.video(str(ups[0]["path"]))
+                st.video(play_path(child["id"], ups[0]["name"], ups[0]["path"]))
             else:
                 st.markdown(f'<div class="camph"><div><div style="width:44px;height:44px;border-radius:12px;background:{pc["tint"]};display:flex;align-items:center;justify-content:center;margin:0 auto">{icon("video", 20, pc["acc"], 1.8)}</div><div style="font-size:13.5px;font-weight:600;margin-top:10px">Camera preview appears here</div>'
                             '<div style="font-size:12px;color:#8A93A3;margin-top:5px">Start monitoring, or analyse a recorded clip instead</div></div></div>', unsafe_allow_html=True)
@@ -1567,7 +1578,7 @@ def page_uploads(child: dict) -> None:
                 names = [u["name"] for u in ups]
                 pick = st.selectbox("Play", names, label_visibility="collapsed")
                 u = ups[names.index(pick)]
-                st.video(str(u["path"]))
+                st.video(play_path(child["id"], u["name"], u["path"]))
                 intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
                 st.markdown(f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 14, "#2C7A52", 2.4)} {"Unchanged since upload" if intact else "File changed since upload"}</div>', unsafe_allow_html=True)
                 an = load_analysis(child["id"]).get(u["name"])
