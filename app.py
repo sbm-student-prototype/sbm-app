@@ -61,10 +61,11 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[class*="st-key-upsel_"],[class*="st-key-recsel_"]{position:relative!important;margin:0 -18px!important}'
            # size the element container too: it is the containing block for the button wrapper
            '[class*="st-key-upselbtn_"],[class*="st-key-recselbtn_"]{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;z-index:2;margin:0!important}'
-           # row delete: small x at the row's right end, above the tap overlay, on hover
-           '[class*="st-key-updel_"]{position:absolute!important;right:6px!important;left:auto!important;top:50%!important;transform:translateY(-50%)!important;z-index:3!important;width:auto!important;margin:0!important}'
-           '[class*="st-key-updel_"] [data-testid="stButton"]>button{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;opacity:0;border-radius:50%!important}'
-           '[class*="st-key-upsel_"]:hover [class*="st-key-updel_"] [data-testid="stButton"]>button,[class*="st-key-updel_"] [data-testid="stButton"]>button:focus-visible{opacity:1!important}'
+           # row delete: small x inside the row, right of the badges, vertically
+           # centered, above the tap overlay; the row HTML reserves its space
+           '[class*="st-key-updel_"]{position:absolute!important;right:18px!important;left:auto!important;top:50%!important;transform:translateY(-50%)!important;z-index:3!important;width:auto!important;height:26px!important;margin:0!important}'
+           '[class*="st-key-updel_"] [data-testid="stButton"]>button{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;border:none!important;background:transparent!important;color:#7A8496!important;border-radius:50%!important}'
+           '[class*="st-key-updel_"] [data-testid="stButton"]>button:hover{background:#FDECEA!important;color:#C0392B!important}'
            '[class*="st-key-upsel_"] [data-testid="stButton"],[class*="st-key-recsel_"] [data-testid="stButton"]'
            '{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;'
            'width:100%!important;height:100%!important;z-index:2;display:block!important}'
@@ -1732,14 +1733,17 @@ def page_live(child: dict) -> None:
             _events_body(child)
 
 
-def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True, img: str | None = None, selected: bool = False) -> str:
+def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = True, img: str | None = None, selected: bool = False, del_slot: bool = False) -> str:
     chip = {"analysed": "calm", "analysing": "neutral", "waiting": "neutral", "stored": "neutral"}[status]
     lock = f'<span class="lockchip">{icon("lock", 11, "#7A8496", 2)}{"read-only" if intact else "check file"}</span>'
     thumb = (f'<img src="{img}" style="width:100%;height:100%;object-fit:cover;display:block">' if img
              else thumb_svg(kind))
     sel = "border-left:3px solid #3C5A78;background:#F3F6FA;" if selected else ""
+    # reserve room at the row's right end for the delete control, so it sits
+    # inside the row after the badges instead of overlapping them
+    slot = '<span style="flex:0 0 30px"></span>' if del_slot else ""
     return (f'<div class="uprow" style="{sel}"><div class="thumb">{thumb}</div><div style="flex:1;min-width:0"><div class="nm">{name}</div><div class="mt">{meta}</div></div>'
-            f'<span class="chip {chip}">{status}</span>{lock}</div>')
+            f'<span class="chip {chip}">{status}</span>{lock}{slot}</div>')
 
 
 @st.dialog("Delete clip")
@@ -1775,7 +1779,7 @@ def page_uploads(child: dict) -> None:
             n = len(DEMO_UPLOADS) if demo_on() else len(ups)
             st.markdown(f'<div class="sect">Uploaded videos <span class="m">{n} files</span></div>', unsafe_allow_html=True)
             if demo_on():
-                rows = "".join(uprow(*r) for r in DEMO_UPLOADS)
+                rows = "".join(uprow(*r, del_slot=True) for r in DEMO_UPLOADS)
                 st.markdown(f'<div style="margin:10px -18px 0">{rows}</div>', unsafe_allow_html=True)
             elif ups:
                 ans = load_analysis(child["id"])
@@ -1795,10 +1799,10 @@ def page_uploads(child: dict) -> None:
                         dur = f" · {fmt_t(an['duration'])}" if an.get("duration") else ""
                         meta = f"{u['uploaded'].replace('T', ' ')}{dur} · {u['size'] / 1e6:.1f} MB · {len(evs)} events" + (f" ({', '.join(bits)})" if bits else "")
                         row = uprow(u["name"], meta, "analysed", "cry" if cry else "calm", intact,
-                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0))
+                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0), del_slot=True)
                     else:
                         row = uprow(u["name"], f"{u['uploaded'].replace('T', ' ')} · {u['size'] / 1e6:.1f} MB · not analysed yet", "stored", "calm", intact,
-                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0))
+                                    img=poster_b64(child["id"], u), selected=(u["name"] == pick0), del_slot=True)
                     with st.container(key=f"upsel_{i}"):
                         st.markdown(row, unsafe_allow_html=True)
                         if st.button(u["name"], key=f"upselbtn_{i}"):
