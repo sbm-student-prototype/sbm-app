@@ -503,7 +503,9 @@ header[data-testid=stHeader]{display:block!important;background:transparent!impo
 DARK_CSS = """
 html,body,.stApp{background:#14171C;color:#E4E8EF}
 [data-testid=stSidebar],[data-testid=stSidebarContent]{background:#1B2029;border-color:#2B3340}
-.topbar{background:#1B2029;border-color:#2B3340}
+.st-key-tbwrap{background:#1B2029;border-color:#2B3340}
+.st-key-tbwrap .crumb{color:#B3BECC!important}
+.st-key-tbwrap .crumb b{color:#E4E8EF!important}
 [class*="st-key-card"],.card{background:#1B2029;border-color:#2B3340}
 .kid{background:#232A36;border-color:#334052}
 .hsearch{background:#232A36;border-color:#334052;color:#9AA6B5}
@@ -571,9 +573,9 @@ def inject_css(p: dict, page: str | None = None, shell: bool = True, pick: str |
 html,body,.stApp{{background:#F6F7F9;font-family:Inter,"Helvetica Neue","Liberation Sans",Arial,sans-serif;color:#12161F}}
 header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-testid=stAppToolbar],[data-testid=stToolbarActions],[data-testid=stStatusWidget],[data-testid=stAppDeployButton],[data-testid=stDecoration],[data-testid=stSidebarHeader],[data-testid=stSidebarCollapseButton]{{display:none!important}}
 @media (max-width:640px){{
-  .topbar{{padding:0 12px!important;height:56px!important;min-height:56px!important;margin-bottom:10px!important}}
-  .topbar .hsearch,.topbar .members,.topbar .addp,.topbar .tb-memhide{{display:none!important}}
-  .topbar .crumb{{font-size:12px!important}}
+  .st-key-tbwrap{{padding:0 12px!important;height:56px!important;min-height:56px!important;margin:0 -14px 10px!important}}
+  .st-key-tb_members,.st-key-tb_add{{display:none!important}}
+  .st-key-tbwrap .crumb{{font-size:12px!important}}
   .dayrow{{flex-wrap:wrap!important;height:auto!important;padding-top:10px!important;padding-bottom:10px!important}}
   [class*="st-key-daynav"]{{flex-wrap:wrap!important}}
   video{{object-fit:contain!important}}
@@ -638,8 +640,12 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stPopoverBody] [data-testid=stBaseButton-primary]{{background:{acc}!important;border:1px solid {acc}!important;color:#fff!important;justify-content:center!important;font-size:14px!important;font-weight:650!important;border-radius:var(--ds-r-btn)!important}}
 [data-testid=stPopoverBody] [data-testid=stBaseButton-primary] p{{color:#fff!important;font-size:14px!important;font-weight:650!important}}
 [data-testid=stPopoverBody] [data-testid=stBaseButton-primary]:hover{{background:color-mix(in srgb,{acc} 92%,#000)!important;border-color:color-mix(in srgb,{acc} 92%,#000)!important}}
-/* top bar */
-.topbar{{height:64px!important;max-height:64px;flex-wrap:nowrap;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;display:flex;align-items:center;justify-content:space-between;padding:0 26px;margin:0 -26px 12px}}
+/* top bar: the real shared header container (one st.container on every page) */
+.st-key-tbwrap{{height:64px!important;min-height:64px!important;flex-wrap:nowrap!important;overflow:hidden;background:#fff;border-bottom:1px solid #E5E8EE;padding:0 26px!important;margin:0 -26px 12px!important}}
+.st-key-tbwrap>.stElementContainer{{margin:0!important}}
+.st-key-tb_icons{{width:auto!important;flex:0 0 auto!important}}
+.st-key-tb_icons>.stElementContainer{{margin:0!important}}
+.st-key-tbwrap .crumb{{font-size:13px;color:#5C6675;white-space:nowrap}} .st-key-tbwrap .crumb b{{color:#12161F;font-weight:600}}
 .topbar .crumb{{font-size:13px;color:#5C6675}} .topbar .crumb b{{color:#12161F;font-weight:600}}
 .topright{{display:flex;align-items:center;gap:10px}}
 .hsearch{{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid #E5E8EE;border-radius:999px;padding:8px 13px;width:170px;font-size:12.5px;color:#8A93A3}}
@@ -886,81 +892,91 @@ def go(page: str) -> None:
 
 
 def topbar(crumb: str) -> None:
+    """The one shared header on every page: crumb left, real action buttons right.
+
+    Each action is a real st.button/st.popover trigger (its own hit target, no
+    invisible overlay), the icon a masked ::before that follows the mode colour.
+    """
     import html as _h
     u = user()
     prefs = u.setdefault("prefs", {})
     members = u.setdefault("members", [])
     dark = bool(prefs.get("dark"))
     muted = bool(prefs.get("muted"))
-    sp = icon("search", 15, "#8A93A3")
-    avs = "".join(f'<span class="av">{_h.escape((m.get("name") or "?")[:1].upper())}</span>' for m in members[:3])
-    mem_span = (f'<span class="tb-memhide members">{avs}</span>\n' if members else "")
-    with st.container(key="tbwrap"):
-        st.markdown(f'''<div class="topbar"><div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>
-<div class="topright">
-{mem_span}<span class="tb-memhide addp">{icon("plus", 14, "#5C6675", 2.2)}</span>
-<span class="iconpill">{icon("bell", 16, "#3C4655", 1.7)}<i class="dot"></i></span>
-<span class="iconpill">{icon("sun" if dark else "moon", 16, "#3C4655", 1.7)}</span>
-<span class="iconpill">{icon("volume-x" if muted else "volume-2", 16, "#3C4655", 1.7)}</span>
-<div class="avatar">{_h.escape((u["name"][:1] or "B").upper())}</div></div></div>''', unsafe_allow_html=True)
-        if not members:
-            st.markdown('<style>.st-key-tb_actions [data-testid=stColumn]:nth-child(1){display:none!important}</style>', unsafe_allow_html=True)
-        tips = ["Members", "Add a member", "Notifications", "Light mode" if dark else "Dark mode", "Unmute sounds" if muted else "Mute sounds", "Account"]
-        tip_css = "".join(
-            f'.st-key-tb_actions [data-testid=stColumn]:nth-child({i}) button:hover::after{{content:"{t}";position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#1F2937;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:7px;white-space:nowrap;z-index:1000;pointer-events:none}}'
-            for i, t in enumerate(tips, start=1))
-        st.markdown(f"<style>{tip_css}</style>", unsafe_allow_html=True)
-        with st.container(key="tb_actions"):
-            c = st.columns(6, gap="small")
-            with c[0]:
-                with st.popover(" "):
-                    st.caption("People with access")
-                    rel = u.get("relation")
-                    st.markdown(f"**{_h.escape(u['name'])}** (you)" + (f" · {rel}" if rel else ""))
-                    for m in members:
-                        st.markdown(f"**{_h.escape(m['name'])}** · {m.get('relation', '')}")
-                    if not members:
-                        st.caption("Only you so far. Add people with + or in Settings.")
-            with c[1]:
-                with st.popover(" "):
-                    st.caption("Add a member")
-                    nm_i = st.text_input("Name", placeholder="e.g. Grandma", key="tb_inv_name")
-                    rl_i = st.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="tb_inv_rel")
-                    if st.button("Add member", key="tb_inv_go", type="primary", use_container_width=True):
-                        if nm_i.strip() and rl_i:
-                            members.append({"name": nm_i.strip(), "relation": rl_i})
-                            save_user(u)
-                            st.toast("Member added.")
-                            st.rerun()
-                        else:
-                            st.toast("Fill in name and relation.")
-                    st.caption("Invite emails are not sent in stage 1.")
-            with c[2]:
-                with st.popover(" "):
-                    st.caption("Notifications")
-                    if demo_on():
-                        st.markdown("**Crying detected** · 2:30 PM (demo)")
-                        st.markdown("**Movement alert** · 4:05 PM (demo)")
-                        st.caption("Demo items. Real alerts arrive in stage 2.")
+    fg = "#C7CFDA" if dark else "#3C4655"
+    hov = "rgba(228,232,239,.14)" if dark else "rgba(18,22,31,.05)"
+    acts = [("tb_members", "users", "Members"), ("tb_add", "plus", "Add a member"),
+            ("tb_bell", "bell", "Notifications"), ("tb_moon", "sun" if dark else "moon", "Light mode" if dark else "Dark mode"),
+            ("tb_mute", "volume-x" if muted else "volume-2", "Unmute sounds" if muted else "Mute sounds")]
+    css = ""
+    for k, ic, tip in acts:
+        css += (f'.st-key-{k} button{{background:transparent!important;border:none!important;box-shadow:none!important;'
+                f'width:34px!important;height:34px!important;min-height:34px!important;border-radius:50%!important;'
+                f'padding:0!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;position:relative}}'
+                f'.st-key-{k} button:hover{{background:{hov}!important}}'
+                f'.st-key-{k} button p{{display:none}}'
+                f'.st-key-{k} button::before{{content:"";width:17px;height:17px;background:{fg};'
+                f'-webkit-mask:{uri(ic, "#000")} center/contain no-repeat;mask:{uri(ic, "#000")} center/contain no-repeat}}'
+                f'.st-key-{k} button:hover::after{{content:"{tip}";position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);'
+                f'background:#1F2937;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:7px;white-space:nowrap;z-index:1000;pointer-events:none}}')
+    # the bell keeps its red dot, as in the approved design
+    css += ('.st-key-tb_bell button::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:#D64545;border:1.5px solid #fff}')
+    # the account avatar is a real button whose label is the user's initial
+    av_bg, av_fg = ("#2A3240", "#E4E8EF") if dark else ("#E3EBF3", "#3C5A78")
+    css += (f'.st-key-tb_avatar button{{width:32px!important;height:32px!important;min-height:32px!important;border-radius:50%!important;'
+            f'background:{av_bg}!important;border:1px solid {"#3A4454" if dark else "#D5DEE8"}!important;box-shadow:none!important;padding:0!important}}'
+            f'.st-key-tb_avatar button p{{font-size:12.5px!important;font-weight:700!important;color:{av_fg}!important}}'
+            '.st-key-tb_avatar button:hover::after{content:"Account";position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);'
+            'background:#1F2937;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:7px;white-space:nowrap;z-index:1000;pointer-events:none}')
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    with st.container(key="tbwrap", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", gap="small"):
+        st.markdown(f'<div class="crumb">Smart Baby Monitor <span style="color:#C3C9D4">/</span> <b>{crumb}</b></div>', unsafe_allow_html=True)
+        with st.container(key="tb_icons", horizontal=True, horizontal_alignment="right", gap="small"):
+            with st.popover(" ", key="tb_members"):
+                st.caption("People with access")
+                rel = u.get("relation")
+                st.markdown(f"**{_h.escape(u['name'])}** (you)" + (f" · {rel}" if rel else ""))
+                for m in members:
+                    st.markdown(f"**{_h.escape(m['name'])}** · {m.get('relation', '')}")
+                if not members:
+                    st.caption("Only you so far. Add people with + or in Settings.")
+            with st.popover(" ", key="tb_add"):
+                st.caption("Add a member")
+                nm_i = st.text_input("Name", placeholder="e.g. Grandma", key="tb_inv_name")
+                rl_i = st.selectbox("Who are they to the child?", ["Mom", "Dad", "Other"], index=None, placeholder="Choose one", key="tb_inv_rel")
+                if st.button("Add member", key="tb_inv_go", type="primary", use_container_width=True):
+                    if nm_i.strip() and rl_i:
+                        members.append({"name": nm_i.strip(), "relation": rl_i})
+                        save_user(u)
+                        st.toast("Member added.")
+                        st.rerun()
                     else:
-                        st.caption("No notifications yet. Cry and movement alerts arrive in stage 2.")
-            if c[3].button(" ", key="tb_moon"):
+                        st.toast("Fill in name and relation.")
+                st.caption("Invite emails are not sent in stage 1.")
+            with st.popover(" ", key="tb_bell"):
+                st.caption("Notifications")
+                if demo_on():
+                    st.markdown("**Crying detected** · 2:30 PM (demo)")
+                    st.markdown("**Movement alert** · 4:05 PM (demo)")
+                    st.caption("Demo items. Real alerts arrive in stage 2.")
+                else:
+                    st.caption("No notifications yet. Cry and movement alerts arrive in stage 2.")
+            if st.button(" ", key="tb_moon"):
                 prefs["dark"] = not dark
                 save_user(u)
                 st.rerun()
-            if c[4].button(" ", key="tb_mute"):
+            if st.button(" ", key="tb_mute"):
                 prefs["muted"] = not muted
                 save_user(u)
                 st.rerun()
-            with c[5]:
-                with st.popover(" "):
-                    st.markdown(f"**{_h.escape(u['name'])}**")
-                    st.caption(st.session_state.email + (f" · {u.get('relation')}" if u.get("relation") else ""))
-                    if st.button("Settings", key="tb_acc_set", use_container_width=True):
-                        go("settings")
-                    if st.button("Sign out", key="tb_acc_out", use_container_width=True):
-                        st.session_state.clear()
-                        st.rerun()
+            with st.popover((u["name"][:1] or "B").upper(), key="tb_avatar"):
+                st.markdown(f"**{_h.escape(u['name'])}**")
+                st.caption(st.session_state.email + (f" · {u.get('relation')}" if u.get("relation") else ""))
+                if st.button("Settings", key="tb_acc_set", use_container_width=True):
+                    go("settings")
+                if st.button("Sign out", key="tb_acc_out", use_container_width=True):
+                    st.session_state.clear()
+                    st.rerun()
 
 
 def page_head(title: str, sub: str = "", actions: list | None = None) -> None:
