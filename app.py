@@ -576,6 +576,7 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 [data-testid=stPopoverBody] [data-testid=stVerticalBlock]{{gap:2px}}
 [data-testid=stPopoverBody]{{padding:8px!important;min-width:207px!important;box-shadow:0 8px 24px rgba(18,22,31,.14)}}
 [data-testid=stPopoverBody]:has([class*="st-key-kid"]){{padding:6px 4px!important}}
+[data-testid=stApp]{{direction:ltr!important}}
 [class*="st-key-kid"][class*="_b_"] button,[class*="st-key-kid"][class*="_g_"] button,.st-key-kidadd_x button{{display:flex;justify-content:flex-start!important;text-align:left;gap:10px;padding:8px!important;height:auto;min-height:0;border-radius:10px}}
 [class*="st-key-kid"] button>div{{justify-content:flex-start!important;text-align:left}}
 [class*="st-key-kid"] button p{{text-align:left;font-size:11.5px;color:#5C6675;line-height:1.3;margin:0}}
@@ -1600,8 +1601,6 @@ def page_uploads(child: dict) -> None:
     uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub"></div>', unsafe_allow_html=True)
     with uh[1]:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="up_head_btns"):
-            if st.button("Choose folder", key="hd_folder"):
-                st.toast("Choosing a watched folder comes later. For now use Add clips.")
             if st.button("Add clips", key="hd_add", type="primary"):
                 add_clip_dialog(child)
     left, right = st.columns([1.75, 1])
