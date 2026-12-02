@@ -1959,7 +1959,7 @@ def page_recorded(child: dict) -> None:
                             if st.button(u["name"], key=f"recselbtn_{j}"):
                                 st.session_state.rec_pick = u["name"]; st.rerun()
                 else:
-                    st.markdown('<div class="empty"><div class="sm">Demo clips are listed for the newest day only.</div></div>', unsafe_allow_html=True)
+                    st.markdown('<div class="empty"><div class="sm">No recordings for this day</div></div>', unsafe_allow_html=True)
             if kind == "demo" and i == 0:
                 with st.container(key="card_hours"):
                     hrs = [0.1,0.1,0.1,0.2,0.2,0.8,0.5,0.3,0.55,0.12,0.1,0.1,0.12,0.15,0.12,0.18,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]
@@ -1970,7 +1970,9 @@ def page_recorded(child: dict) -> None:
                                 '<div style="display:flex;justify-content:space-between;font-size:11px;color:#8A93A3;margin-top:6px"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>', unsafe_allow_html=True)
         with right:
             with st.container(key="card_recplay"):
-                if kind == "demo":
+                if pick is None:
+                    st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">Select a recording to see it here</div></div>', unsafe_allow_html=True)
+                elif kind == "demo":
                     st.markdown(f'<div style="margin:-4px -18px 10px;height:130px;background:#EFE9E1;border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center">{icon("play", 26, "#8A8274", 1.8)}</div>'
                                 f'<div style="font-size:14px;font-weight:650">{pick or ""} <span class="lockchip" style="float:right">original</span></div>', unsafe_allow_html=True)
                     if pick == "crib_friday_night.mp4":
@@ -1982,7 +1984,7 @@ def page_recorded(child: dict) -> None:
                         st.markdown(f'<div class="sect">What happened <span class="m">4 events · demo data</span></div><div class="tl" style="margin-top:8px">{erows}</div>', unsafe_allow_html=True)
                     else:
                         st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">Demo clip details are only filled for the Friday clip.</div></div>', unsafe_allow_html=True)
-                elif kind == "real" and pick is not None:
+                elif kind == "real":
                     u0 = next(u for u in d[1] if u["name"] == pick)
                     st.video(play_path(child["id"], u0["name"], u0["path"]))
                     intact = bool(u0["sha"]) and sha256(u0["path"]) == u0["sha"]
@@ -2048,8 +2050,12 @@ def page_recorded(child: dict) -> None:
                         st.session_state.rec_idx = i; st.session_state.rec_day = True
                         st.rerun()
             else:
-                st.markdown('<div class="sect">Days <span class="m">0 days</span></div>', unsafe_allow_html=True)
-                st.markdown('<div class="empty" style="padding:26px 20px"><div class="sm">Nothing recorded yet. This page fills day by day with footage saved from live monitoring. Stage 1 monitoring replays a clip instead of recording new footage, and clips you add stay in Uploads.</div></div>', unsafe_allow_html=True)
+                st.markdown('<div class="sect">Recordings</div>', unsafe_allow_html=True)
+                st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">No recordings for this day</div></div>', unsafe_allow_html=True)
+    if not demo_on():
+        with right:
+            with st.container(key="card_recinfo"):
+                st.markdown('<div class="empty" style="padding:16px 4px"><div class="sm">Select a recording to see it here</div></div>', unsafe_allow_html=True)
     if demo_on():
         with right:
             with st.container(key="card_recinfo"):
