@@ -47,12 +47,13 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[class*="st-key-ac_src_"] [data-testid="stButton"]{display:block!important}'
            '[class*="st-key-ac_src_"] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important;text-align:left!important}'
            # Uploads rows: the transparent button covers its whole row, so tapping a row picks the clip
-           '[class*="st-key-upsel_"]{position:relative;margin:0 -18px!important}'
-           '[class*="st-key-recsel_"]{position:relative;margin:0 -18px!important}'
-           '[class*="st-key-recsel_"] [data-testid="stButton"]{position:absolute!important;inset:0;z-index:2;display:block!important}'
-           '[class*="st-key-recsel_"] [data-testid="stButton"]>button{width:100%!important;height:100%!important;min-height:0!important;opacity:0!important;cursor:pointer!important;padding:0!important}'
-           '[class*="st-key-upsel_"] [data-testid="stButton"]{position:absolute!important;inset:0;z-index:2;display:block!important}'
-           '[class*="st-key-upsel_"] [data-testid="stButton"]>button{width:100%!important;height:100%!important;min-height:0!important;opacity:0!important;cursor:pointer!important;padding:0!important}'
+           # (!important on position: Streamlit's emotion styles win equal-specificity ties)
+           '[class*="st-key-upsel_"],[class*="st-key-recsel_"]{position:relative!important;margin:0 -18px!important}'
+           '[class*="st-key-upsel_"] [data-testid="stButton"],[class*="st-key-recsel_"] [data-testid="stButton"]'
+           '{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;'
+           'width:100%!important;height:100%!important;z-index:2;display:block!important}'
+           '[class*="st-key-upsel_"] [data-testid="stButton"]>button,[class*="st-key-recsel_"] [data-testid="stButton"]>button'
+           '{width:100%!important;height:100%!important;min-height:0!important;opacity:0!important;cursor:pointer!important;padding:0!important}'
            '[data-testid="stFormSubmitButton"]{width:100%!important}'
            # the sidebar keeps its full-width, left-aligned nav rows
            '[data-testid=stSidebar] [data-testid="stButton"]{display:block!important}'
