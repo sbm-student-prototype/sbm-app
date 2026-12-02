@@ -49,6 +49,8 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            # Uploads rows: the transparent button covers its whole row, so tapping a row picks the clip
            # (!important on position: Streamlit's emotion styles win equal-specificity ties)
            '[class*="st-key-upsel_"],[class*="st-key-recsel_"]{position:relative!important;margin:0 -18px!important}'
+           # size the element container too: it is the containing block for the button wrapper
+           '[class*="st-key-upselbtn_"],[class*="st-key-recselbtn_"]{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;z-index:2;margin:0!important}'
            '[class*="st-key-upsel_"] [data-testid="stButton"],[class*="st-key-recsel_"] [data-testid="stButton"]'
            '{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;'
            'width:100%!important;height:100%!important;z-index:2;display:block!important}'
