@@ -640,6 +640,9 @@ header[data-testid=stHeader],#MainMenu,footer,[data-testid=stToolbar],[data-test
 @media (max-width: 768px){{
 [data-testid=stSidebar][aria-expanded="false"]{{width:0!important;min-width:0!important;border-right:none!important}}
 [data-testid=stAppViewContainer]{{margin-left:0!important}}
+/* with the sidebar space reclaimed the bar's -26px bleed overshoots by 12px on
+   each side; -14px lands it exactly on the main column's edges */
+.st-key-tbwrap{{margin:0 -14px 10px!important}}
 }}
 /* on a desktop the sidebar is always there: it can never end up collapsed or empty on any page */
 @media (min-width: 769px){{
