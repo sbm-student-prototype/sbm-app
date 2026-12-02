@@ -182,10 +182,12 @@ def _detect(net, frame):
 
 
 def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
-    """Run the detector over sampled frames.
+    """Run the detector over sampled frames and keep the child's track.
 
-    Returns [(t, box|None, score, frame_width, frame_height, aspect|None,
-              frac, blob, disp)]:
+    Every person is detected per frame, linked into tracks, and the child is
+    chosen as the smallest steady track (a sitting adult still reads taller
+    than a baby). Returns [(t, box|None, score, frame_width, frame_height,
+    aspect|None, frac, blob, disp)]:
       aspect  box height/width: near 1 lying, clearly above ~1.6 upright
       frac    changed-pixel share versus the previous sampled frame
       blob    largest changed-region share
@@ -204,10 +206,9 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
     step = max(1, int(round(fps / hz)))
     if total and total / step > MAX_SAMPLES:
         step = max(1, int(round(total / MAX_SAMPLES)))
-    out: list[tuple] = []
+    raw: list[tuple] = []
     idx = 0
     prev_gray = None
-    prev_det = None
     while True:
         ok = cap.grab()
         if not ok:
@@ -238,24 +239,168 @@ def sample_boxes(path, hz: float = SAMPLE_HZ) -> list[tuple]:
                 blob = float(stats[1:, cv2.CC_STAT_AREA].max()) / merged.size if n_lab > 1 else 0.0
             prev_gray = gray
 
-            det = _pick_child(_detect_all(net, frame), prev_det[0] if prev_det else None, fh)
-            disp = 0.0
-            if det and prev_det:
-                cx = ((det[0][0] + det[0][2]) / 2 / fw)
-                cy = ((det[0][1] + det[0][3]) / 2 / fh)
-                px = ((prev_det[0][0] + prev_det[0][2]) / 2 / fw)
-                py = ((prev_det[0][1] + prev_det[0][3]) / 2 / fh)
-                disp = float(np.hypot(cx - px, cy - py)) * hz
-            if det:
-                prev_det = det
-            if det:
-                out.append((round(t, 2), det[0], round(det[1], 4), fw, fh,
-                            round(det[2], 3), round(frac, 4), round(blob, 4), round(disp, 4)))
-            else:
-                out.append((round(t, 2), None, 0.0, fw, fh, None,
-                            round(frac, 4), round(blob, 4), 0.0))
+            cands = _detect_all(net, frame)
+            raw.append((round(t, 2), fw, fh, round(frac, 4), round(blob, 4), cands))
         idx += 1
     cap.release()
+    return _child_track_samples(raw, hz)
+
+
+TRACK_MISS = 8        # samples a track may go unseen before it is closed
+TRACK_DIST = 0.30     # max centre travel between samples, in frame diagonals
+TRACK_MIN = 10        # a track needs this many boxes to count as a person
+STITCH_GAP = 15       # samples; fragments this close with matching size join
+STITCH_SIZE = 1.6     # max box-height ratio when joining fragments
+
+
+def _link_tracks(raw: list) -> list[dict]:
+    """Link per-frame person boxes into tracks by centre proximity.
+
+    The detector sees everyone in the room; tracking each person separately is
+    what lets the child be chosen by size instead of by whoever was seen first.
+    """
+    tracks: list[dict] = []
+    for i, (_t, fw, fh, _frac, _blob, cands) in enumerate(raw):
+        diag = float(np.hypot(fw, fh)) or 1.0
+        used: set[int] = []
+        for box, score, aspect in cands:
+            cx = (box[0] + box[2]) / 2
+            cy = (box[1] + box[3]) / 2
+            best, best_d = None, TRACK_DIST * diag
+            for tr in tracks:
+                if tr["last"] is None or i - tr["last_i"] > TRACK_MISS or tr["last"] in used:
+                    continue
+                bx = tr["boxes"][tr["last_i"]][0]
+                bx_c = ((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)
+                d = float(np.hypot(cx - bx_c[0], cy - bx_c[1]))
+                if d < best_d:
+                    best, best_d = tr, d
+            if best is None:
+                tracks.append({"boxes": {i: (box, score, aspect)}, "last_i": i, "last": object()})
+            else:
+                best["boxes"][i] = (box, score, aspect)
+                best["last_i"] = i
+                used.append(best["last"])
+    return tracks
+
+
+def _stitch(tracks: list[dict], fw: float, fh: float) -> list[dict]:
+    """Join track fragments that belong to one person.
+
+    A jumping child drops out of the detector for seconds at a time; without
+    stitching, each bounce becomes its own fragment and no fragment is long
+    enough to count. Fragments only join when they do not overlap in time
+    (two different children are visible at once, so they can never join),
+    the gap is short, the centre stays close and the box height is similar.
+    """
+    diag = float(np.hypot(fw, fh)) or 1.0
+    tracks = sorted(tracks, key=lambda tr: min(tr["boxes"]))
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(tracks)):
+            a = tracks[i]
+            a_end, a_start = max(a["boxes"]), min(a["boxes"])
+            a_last = a["boxes"][a_end][0]
+            a_h = a_last[3] - a_last[1]
+            a_c = ((a_last[0] + a_last[2]) / 2, (a_last[1] + a_last[3]) / 2)
+            for j in range(i + 1, len(tracks)):
+                b = tracks[j]
+                b_start, b_end = min(b["boxes"]), max(b["boxes"])
+                if b_start < a_end or b_start - a_end > STITCH_GAP:
+                    continue  # overlapping in time (different person) or too far
+                b_first = b["boxes"][b_start][0]
+                b_h = b_first[3] - b_first[1]
+                b_c = ((b_first[0] + b_first[2]) / 2, (b_first[1] + b_first[3]) / 2)
+                if max(a_h, b_h) / max(min(a_h, b_h), 1.0) > STITCH_SIZE:
+                    continue
+                if float(np.hypot(a_c[0] - b_c[0], a_c[1] - b_c[1])) > TRACK_DIST * diag:
+                    continue
+                a["boxes"].update(b["boxes"])
+                tracks.pop(j)
+                changed = True
+                break
+            if changed:
+                break
+    return tracks
+
+
+def _pick_track(tracks: list[dict], n_samples: int):
+    """The child is the person track with the smallest typical box height.
+
+    Adults read taller than a baby even sitting down, at any distance from the
+    camera, so the smallest steady track is the child. One track means the
+    room had one visible person and there is nothing to choose.
+    """
+    big = [tr for tr in tracks
+           if len(tr["boxes"]) >= max(TRACK_MIN, min(40, int(0.08 * n_samples)))]
+    if not big:
+        return None
+    def med_h(tr):
+        hs = sorted((b[0][3] - b[0][1]) for b in tr["boxes"].values())
+        return hs[len(hs) // 2]
+    return min(big, key=lambda tr: (med_h(tr), -len(tr["boxes"])))
+
+
+SIBLING_SIZE = 1.6  # tracks this close in height to the child are siblings
+
+
+def _child_track_samples(raw: list, hz: float) -> list[tuple]:
+    """Rebuild the sample list around the chosen child track.
+
+    Tracks within SIBLING_SIZE of the child's typical height count as the
+    same child for presence: two small children in one room cannot be told
+    apart reliably yet, so they are reported as one (known limitation). An
+    adult reads clearly taller and stays excluded.
+    """
+    fw = raw[0][1] if raw else 640.0
+    fh = raw[0][2] if raw else 480.0
+    tracks = _stitch(_link_tracks(raw), fw, fh)
+    child = _pick_track(tracks, len(raw))
+    pool = [child] if child else []
+    if child:
+        # siblings join only when the child alone is barely seen: a second
+        # small child explains thin coverage, an adult in frame does not
+        own = sum(1 for i in range(len(raw))
+                  if i in child["boxes"]
+                  and child["boxes"][i][1] >= MIN_SCORE
+                  and (child["boxes"][i][0][3] - child["boxes"][i][0][1]) / fh >= MIN_BOX_H)
+        if own / max(len(raw), 1) < MIN_PRESENT_SHARE:
+            hs = sorted((b[0][3] - b[0][1]) for b in child["boxes"].values())
+            med = hs[len(hs) // 2]
+            pool += [tr for tr in tracks if tr is not child
+                     and sorted((b[0][3] - b[0][1]) for b in tr["boxes"].values())[len(tr["boxes"]) // 2]
+                     <= SIBLING_SIZE * med]
+    out: list[tuple] = []
+    prev = None
+    prev_i = None
+    for i, (t, fw, fh, frac, blob, _cands) in enumerate(raw):
+        cur = None
+        for tr in pool:
+            if i in tr["boxes"]:
+                cur = tr["boxes"][i]
+                if tr is child:
+                    break  # the child's own box wins over a sibling's
+        if cur is not None and child and i in child["boxes"]:
+            cur = child["boxes"][i]
+        disp = 0.0
+        if cur and prev and prev_i is not None and i - prev_i > 2:
+            prev = None  # reappeared somewhere else: not a measured jump
+        if cur and prev:
+            cx = (cur[0][0] + cur[0][2]) / 2 / fw
+            cy = (cur[0][1] + cur[0][3]) / 2 / fh
+            px = (prev[0][0] + prev[0][2]) / 2 / fw
+            py = (prev[0][1] + prev[0][3]) / 2 / fh
+            disp = float(np.hypot(cx - px, cy - py)) * hz
+            if disp > TRACK_DIST * float(np.hypot(1.0, fh / fw)) * hz:
+                disp = 0.0  # track switch between frames, not measured motion
+        if cur:
+            out.append((t, cur[0], round(cur[1], 4), fw, fh,
+                        round(cur[2], 3), frac, blob, round(disp, 4)))
+            prev = cur
+            prev_i = i
+        else:
+            out.append((t, None, 0.0, fw, fh, None, frac, blob, 0.0))
     return out
 
 
@@ -374,17 +519,17 @@ def crib_events(samples: list[tuple]) -> list[dict]:
                                "end": round(t1 + 1.0 / SAMPLE_HZ, 1),
                                "confidence": round(conf, 2)})
 
-    # left the crib: presence, then a long absence before the clip ends
-    for run in present:
-        last = samples[run[-1]][0]
-        after = [s for s in samples if s[0] > last]
-        if not after:
-            continue  # the child is still there when the clip ends
-        back = next((s[0] for s in after if is_child(s)), None)
-        absent_for = (back if back is not None else samples[-1][0]) - last
+    # left the crib: the last time the child is seen, then a long absence
+    # before the clip ends (being picked up counts). Evaluated once from the
+    # final sighting, so short trailing detections cannot mask the absence.
+    seen_idx = [i for i, s in enumerate(samples) if is_child(s)]
+    if seen_idx:
+        last = samples[seen_idx[-1]][0]
+        back = None
+        absent_for = samples[-1][0] - last
         if absent_for >= ABSENT_S:
-            conf = float(np.mean([samples[i][2] for i in run]))
-            end = last + 0.5 + (2.5 if back is None else max(1.0, min(back - last, 2.5)))
+            conf = float(np.mean([samples[i][2] for i in seen_idx[-10:]]))
+            end = last + 0.5 + 2.5
             events.append({"type": "left_crib", "start": round(last + 0.5, 1),
                            "end": round(end, 1), "confidence": round(conf, 2)})
 
@@ -435,6 +580,42 @@ def crib_events(samples: list[tuple]) -> list[dict]:
         # the fall explains this absence: drop a left_crib that starts inside it
         events = [e for e in events
                   if not (e["type"] == "left_crib" and last_s[0] - 1.0 <= e["start"] <= traj[-1][0] + 1.0)]
+
+    # fell by posture: the child goes from upright to prone quickly while
+    # staying in view. Upright reads aspect >= 1.5, lying prone reads <= 1.25
+    # on the sampled clips; a voluntary sit-down ends higher, and lying down
+    # on purpose takes longer than FALL_FAST_S.
+    FALL_FAST_S = 2.0
+    FALL_UP = 1.7     # kneeling/standing; a deliberate roll or sit-down starts lower
+    FALL_PRONE = 1.25
+    asp_pts = [(s[0], s[5], s[2]) for s in samples if is_child(s) and s[5] is not None]
+    if len(asp_pts) >= 3:
+        vals = [a for _t, a, _s in asp_pts]
+        sm = [float(np.median(vals[max(0, i - 1):i + 2])) for i in range(len(vals))]
+        fired_up_to = -1e9
+        for i in range(1, len(asp_pts)):
+            t, a, _s = asp_pts[i]
+            if sm[i] > FALL_PRONE or t - fired_up_to < 4.0:
+                continue
+            back = [(asp_pts[j][0], sm[j]) for j in range(max(0, i - 8), i)
+                    if asp_pts[i][0] - asp_pts[j][0] <= FALL_FAST_S]
+            up = [bt for bt, ba in back if ba >= FALL_UP]
+            if up:
+                t0 = max(up)
+                conf = float(np.mean([s for tt, _a, s in asp_pts if t0 <= tt <= t])) 
+                events.append({"type": "fell", "start": round(t0 + 0.2, 1),
+                               "end": round(t, 1), "confidence": round(conf, 2)})
+                fired_up_to = t
+    # a posture fall and an absence fall for the same moment are one fall
+    falls = sorted([e for e in events if e["type"] == "fell"], key=lambda e: e["start"])
+    deduped: list[dict] = []
+    for e in falls:
+        if deduped and e["start"] - deduped[-1]["end"] < 4.0:
+            deduped[-1]["end"] = max(deduped[-1]["end"], e["end"])
+            deduped[-1]["confidence"] = round(max(deduped[-1]["confidence"], e["confidence"]), 2)
+        else:
+            deduped.append(dict(e))
+    events = [e for e in events if e["type"] != "fell"] + deduped
 
     events.sort(key=lambda e: e["start"])
     return events

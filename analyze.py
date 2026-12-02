@@ -89,7 +89,7 @@ YAMNET_MODEL = Path(__file__).with_name("models") / "yamnet.onnx"
 # AudioSet class indices in the published YAMNet class map
 CLS_BABY_CRY = 20   # "Baby cry, infant cry"
 CLS_CRYING = 19     # "Crying, sobbing"
-CRY_P = 0.5         # classifier probability that counts as crying
+CRY_P = 0.45        # classifier probability that counts as crying; measured margin: worst non-cry clip peaks at 0.23, real cries read 0.47-0.72
 
 
 def detect_cry(path: Path) -> list[dict]:
