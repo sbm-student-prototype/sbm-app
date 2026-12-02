@@ -1599,14 +1599,18 @@ MERGE_GAP_S = 2.0  # same-type events this close belong to one episode
 
 
 def merge_events(evs: list[dict]) -> list[dict]:
-    """Consecutive same-type events collapse into one range (start of the
-    first to end of the last), keeping the highest confidence. Presentation
-    only; the stored analysis is never changed."""
+    """Nearby same-type events collapse into one range (start of the first
+    to end of the last), keeping the highest confidence, even when another
+    event type overlaps the gap. Presentation only; the stored analysis is
+    never changed."""
     out: list[dict] = []
     for e in sorted(evs, key=lambda x: x["start"]):
-        if out and out[-1]["type"] == e["type"] and e["start"] - out[-1]["end"] <= MERGE_GAP_S:
-            out[-1]["end"] = max(out[-1]["end"], e["end"])
-            out[-1]["confidence"] = round(max(out[-1].get("confidence", 0), e.get("confidence", 0)), 2)
+        # merge into the open episode of the same type even when another type
+        # overlaps in between (cry 1-3, movement 2-4, cry 4-7 -> cry 1-7)
+        tgt = next((o for o in reversed(out) if o["type"] == e["type"]), None)
+        if tgt is not None and e["start"] - tgt["end"] <= MERGE_GAP_S:
+            tgt["end"] = max(tgt["end"], e["end"])
+            tgt["confidence"] = round(max(tgt.get("confidence", 0), e.get("confidence", 0)), 2)
         else:
             out.append(dict(e))
     return out
