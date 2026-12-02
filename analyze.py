@@ -210,7 +210,7 @@ def render_annotated(path: Path, result: dict, dest: Path) -> str | None:
     dets = (result.get("child") or {}).get("detections") or []
     boxes = [d for d in dets if d[1] is not None and d[2] >= BOX_SCORE_MIN]
     events = result.get("events") or []
-    if not boxes and not any(e.get("type") in ("cry", "movement") for e in events):
+    if not boxes and not any(e.get("type") in ("cry", "movement", "fell") for e in events):
         return None
     info = probe(path)
     W, H = info.get("width") or 0, info.get("height") or 0
@@ -235,10 +235,14 @@ def render_annotated(path: Path, result: dict, dest: Path) -> str | None:
                 f"drawtext=fontfile={font}:text='Child {score:.2f}':x={x}:y={max(0, y - 24)}:"
                 f"fontsize=20:fontcolor=white:box=1:boxcolor=0x3C5A78@0.75:boxborderw=5:enable='{en}'")
     for e in events:
-        if e.get("type") not in ("cry", "movement") or not font:
+        if e.get("type") not in ("cry", "movement", "fell") or not font:
             continue
-        label = "Cry" if e["type"] == "cry" else "Movement"
-        col = "0xC0392B@0.75" if e["type"] == "cry" else "0xD97B29@0.75"
+        if e["type"] == "cry":
+            label, col = "Cry", "0xC0392B@0.75"
+        elif e["type"] == "fell":
+            label, col = "Fall", "0xC0392B@0.75"
+        else:
+            label, col = "Movement", "0xD97B29@0.75"
         en = f"between(t,{float(e['start']):.2f},{float(e['end']):.2f})"
         filters.append(
             f"drawtext=fontfile={font}:text='{label}':x=(w-text_w)/2:y=20:"

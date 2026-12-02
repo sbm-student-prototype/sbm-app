@@ -43,6 +43,14 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[data-testid="stButton"]>button p,[data-testid="stFormSubmitButton"]>button p{white-space:nowrap!important}'
            # wizard Back/Cancel: pinned to the content's left edge, same spot on every step
            '.st-key-pf_back [data-testid="stButton"],.st-key-cam_back [data-testid="stButton"],.st-key-ac_back [data-testid="stButton"],.st-key-ac_cancel [data-testid="stButton"]{justify-content:flex-start!important}'
+           # popovers mount outside stApp, so the app's direction:ltr misses them; on an
+           # RTL phone that right-aligns and staggers every row inside
+           '[data-testid="stPopoverBody"]{direction:ltr!important;text-align:left!important}'
+           '[data-testid="stPopoverBody"] [data-testid="stButton"]{display:block!important}'
+           '[data-testid="stPopoverBody"] [data-testid="stButton"]>button{width:100%!important;justify-content:flex-start!important;text-align:left!important}'
+           # the shared header spans the full content width and its icons never wrap
+           '[class*="st-key-tbwrap"]{width:100%!important}'
+           '[class*="st-key-tb_icons"]{flex-wrap:nowrap!important}'
            # choice cards (boy/girl, camera source) are full-width cards, not text-sized buttons
            '[class*="st-key-pick_"] [data-testid="stButton"]>button,[class*="st-key-src_"] [data-testid="stButton"]>button{width:100%!important}'
            # the Add-child dialog source list: same full-width stacked cards (keys are ac_src_*)
@@ -53,6 +61,10 @@ BTN_CSS = ('<style>[data-testid="stBaseButton-primary"],[data-testid="stBaseButt
            '[class*="st-key-upsel_"],[class*="st-key-recsel_"]{position:relative!important;margin:0 -18px!important}'
            # size the element container too: it is the containing block for the button wrapper
            '[class*="st-key-upselbtn_"],[class*="st-key-recselbtn_"]{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;z-index:2;margin:0!important}'
+           # row delete: small x at the row's right end, above the tap overlay, on hover
+           '[class*="st-key-updel_"]{position:absolute!important;right:6px!important;left:auto!important;top:50%!important;transform:translateY(-50%)!important;z-index:3!important;width:auto!important;margin:0!important}'
+           '[class*="st-key-updel_"] [data-testid="stButton"]>button{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;opacity:0;border-radius:50%!important}'
+           '[class*="st-key-upsel_"]:hover [class*="st-key-updel_"] [data-testid="stButton"]>button,[class*="st-key-updel_"] [data-testid="stButton"]>button:focus-visible{opacity:1!important}'
            '[class*="st-key-upsel_"] [data-testid="stButton"],[class*="st-key-recsel_"] [data-testid="stButton"]'
            '{position:absolute!important;top:0!important;left:0!important;right:0!important;bottom:0!important;'
            'width:100%!important;height:100%!important;z-index:2;display:block!important}'
@@ -189,6 +201,32 @@ def save_upload(child_id: str, name: str, data: bytes) -> str:
     return dest.name
 
 
+def delete_upload(child_id: str, name: str) -> None:
+    """Remove a clip, its metadata, analysis and poster. Only files under the
+    child's own folder can be touched."""
+    d = child_dir(child_id)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    target = (d / safe).resolve()
+    if target.parent == d.resolve() and target.exists():
+        target.chmod(0o644)
+        target.unlink()
+    meta_p = d / "meta.json"
+    if meta_p.exists():
+        meta = json.loads(meta_p.read_text("utf-8"))
+        meta.pop(safe, None)
+        meta_p.write_text(json.dumps(meta, indent=2), "utf-8")
+    ana_p = d / "analysis.json"
+    if ana_p.exists():
+        ana = json.loads(ana_p.read_text("utf-8"))
+        ana.pop(safe, None)
+        ana_p.write_text(json.dumps(ana, indent=2), "utf-8")
+    snaps = d / "snaps"
+    if snaps.exists():
+        for f in snaps.glob("*"):
+            if safe.split(".")[0] in f.name:
+                f.unlink()
+
+
 def load_analysis(child_id: str) -> dict:
     p = child_dir(child_id) / "analysis.json"
     return json.loads(p.read_text("utf-8")) if p.exists() else {}
@@ -293,7 +331,7 @@ def ev_label(t: str) -> str:
 
 
 def ev_kind(t: str) -> str:
-    return "cry" if t == "cry" else "warn"
+    return "cry" if t in ("cry", "fell", "danger") else "warn"
 
 
 def ev_phrase(t: str) -> str:
@@ -1557,6 +1595,23 @@ def kpi_html(child: dict, rows: list[dict], mon: dict | None) -> str:
     return out
 
 
+MERGE_GAP_S = 2.0  # same-type events this close belong to one episode
+
+
+def merge_events(evs: list[dict]) -> list[dict]:
+    """Consecutive same-type events collapse into one range (start of the
+    first to end of the last), keeping the highest confidence. Presentation
+    only; the stored analysis is never changed."""
+    out: list[dict] = []
+    for e in sorted(evs, key=lambda x: x["start"]):
+        if out and out[-1]["type"] == e["type"] and e["start"] - out[-1]["end"] <= MERGE_GAP_S:
+            out[-1]["end"] = max(out[-1]["end"], e["end"])
+            out[-1]["confidence"] = round(max(out[-1].get("confidence", 0), e.get("confidence", 0)), 2)
+        else:
+            out.append(dict(e))
+    return out
+
+
 def events_html(rows: list[dict]) -> str:
     if not rows:
         return ('<div class="sect">Last events <span class="m">newest first</span></div>'
@@ -1683,7 +1738,26 @@ def uprow(name: str, meta: str, status: str, kind: str = "calm", intact: bool = 
             f'<span class="chip {chip}">{status}</span>{lock}</div>')
 
 
+@st.dialog("Delete clip")
+def del_clip_dialog(child: dict, name: str) -> None:
+    st.markdown(f"Delete **{name}**? The file and its events are removed. This cannot be undone.")
+    c1, c2 = st.columns(2)
+    if c1.button("Cancel", key="updel_cancel", use_container_width=True):
+        st.session_state.pop("up_del", None)
+        st.rerun()
+    if c2.button("Delete", type="primary", key="updel_ok", use_container_width=True):
+        delete_upload(child["id"], name)
+        if st.session_state.get("up_pick") == name:
+            st.session_state.pop("up_pick", None)
+        st.session_state.pop("up_del", None)
+        st.toast("Clip deleted.")
+        st.rerun()
+
+
 def page_uploads(child: dict) -> None:
+    if st.session_state.get("up_del"):
+        del_clip_dialog(child, st.session_state.up_del)
+
     uh = st.columns([8, 2.6])
     uh[0].markdown(f'<div class="h1">Uploads{demo_badge()}</div><div class="hsub"></div>', unsafe_allow_html=True)
     with uh[1]:
@@ -1709,7 +1783,7 @@ def page_uploads(child: dict) -> None:
                     intact = bool(u["sha"]) and sha256(u["path"]) == u["sha"]
                     an = ans.get(u["name"])
                     if an is not None:
-                        evs = an.get("events", [])
+                        evs = merge_events(an.get("events", []))
                         cry = sum(1 for e in evs if e["type"] == "cry")
                         mov = sum(1 for e in evs if e["type"] == "movement")
                         chd = sum(1 for e in evs if e["type"] in ("stood_up", "near_edge", "left_crib", "danger", "fell"))
@@ -1726,6 +1800,10 @@ def page_uploads(child: dict) -> None:
                         if st.button(u["name"], key=f"upselbtn_{i}"):
                             st.session_state.up_pick = u["name"]
                             st.rerun()
+                        with st.container(key=f"updel_{i}"):
+                            if st.button("✕", key=f"updelbtn_{i}", help="Delete this clip"):
+                                st.session_state.up_del = u["name"]
+                                st.rerun()
             else:
                 st.markdown('<div class="empty"><div class="sm">Nothing here yet. Use Add clips above to add a public or test clip.</div></div>', unsafe_allow_html=True)
             st.markdown('<div style="font-size:12px;color:#8A93A3;padding-top:12px">A clip is filed under its upload date. Analysing adds events; it never changes the file.</div>', unsafe_allow_html=True)
@@ -1752,7 +1830,7 @@ def page_uploads(child: dict) -> None:
                 st.markdown(f'<div style="font-size:12.5px;color:#2C7A52">{icon("check", 14, "#2C7A52", 2.4)} {"Unchanged since upload" if intact else "File changed since upload"}</div>', unsafe_allow_html=True)
                 an = load_analysis(child["id"]).get(u["name"])
                 if an is not None:
-                    evs = an.get("events", [])
+                    evs = merge_events(an.get("events", []))
                     if evs:
                         lines = " · ".join(f"{fmt_t(e['start'])} to {fmt_t(e['end'])} {ev_label(e['type'])}" for e in evs[:8])
                         st.markdown(f'<div style="font-size:12.5px;font-weight:650;margin-top:12px">{len(evs)} events read from this clip</div>'
